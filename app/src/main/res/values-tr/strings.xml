@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Kaptanın Seyir Defteri</string>
+    <string name="notification_channel_name">Aktif Sürüş Takibi</string>
+    <string name="notification_channel_desc">Aktif sürüş sırasında canlı mesafe, hız ve trafik süresini gösterir.</string>
+</resources>

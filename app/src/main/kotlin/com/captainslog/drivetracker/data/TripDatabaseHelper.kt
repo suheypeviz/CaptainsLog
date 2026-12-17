@@ -86,6 +86,13 @@ class TripDatabaseHelper(context: Context) :
                 rapid_accel_count INTEGER NOT NULL,
                 overspeed_ms INTEGER NOT NULL,
                 smoothness_score INTEGER NOT NULL,
+                eco_score INTEGER NOT NULL DEFAULT 88,
+                coasting_km REAL NOT NULL DEFAULT 0.0,
+                max_g REAL NOT NULL DEFAULT 0.0,
+                peak_hp INTEGER NOT NULL DEFAULT 0,
+                best_0_100_s REAL,
+                completed_laps INTEGER NOT NULL DEFAULT 0,
+                best_lap_ms INTEGER,
                 est_fuel_liters REAL NOT NULL,
                 idle_fuel_liters REAL NOT NULL,
                 is_simulated INTEGER NOT NULL DEFAULT 0,
@@ -98,8 +105,15 @@ class TripDatabaseHelper(context: Context) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        db.execSQL("DROP TABLE IF EXISTS $TABLE_TRIPS")
-        onCreate(db)
+        if (oldVersion < 2) {
+            runCatching { db.execSQL("ALTER TABLE $TABLE_TRIPS ADD COLUMN eco_score INTEGER NOT NULL DEFAULT 88") }
+            runCatching { db.execSQL("ALTER TABLE $TABLE_TRIPS ADD COLUMN coasting_km REAL NOT NULL DEFAULT 0.0") }
+            runCatching { db.execSQL("ALTER TABLE $TABLE_TRIPS ADD COLUMN max_g REAL NOT NULL DEFAULT 0.0") }
+            runCatching { db.execSQL("ALTER TABLE $TABLE_TRIPS ADD COLUMN peak_hp INTEGER NOT NULL DEFAULT 0") }
+            runCatching { db.execSQL("ALTER TABLE $TABLE_TRIPS ADD COLUMN best_0_100_s REAL") }
+            runCatching { db.execSQL("ALTER TABLE $TABLE_TRIPS ADD COLUMN completed_laps INTEGER NOT NULL DEFAULT 0") }
+            runCatching { db.execSQL("ALTER TABLE $TABLE_TRIPS ADD COLUMN best_lap_ms INTEGER") }
+        }
     }
 
     override fun loadAllTrips(): List<TripRecord> {
@@ -133,16 +147,19 @@ class TripDatabaseHelper(context: Context) :
             put("moving_avg_kmh", trip.movingAvgSpeedKmh)
             put("overall_avg_kmh", trip.overallAvgSpeedKmh)
             put("max_speed_kmh", trip.maxSpeedKmh)
-            if (trip.minMovingSpeedKmh != null) {
-                put("min_moving_kmh", trip.minMovingSpeedKmh)
-            } else {
-                putNull("min_moving_kmh")
-            }
+            if (trip.minMovingSpeedKmh != null) put("min_moving_kmh", trip.minMovingSpeedKmh) else putNull("min_moving_kmh")
             put("traffic_stop_count", trip.trafficStopCount)
             put("hard_brake_count", trip.hardBrakeCount)
             put("rapid_accel_count", trip.rapidAccelCount)
             put("overspeed_ms", trip.overspeedDurationMs)
             put("smoothness_score", trip.smoothnessScore)
+            put("eco_score", trip.ecoScore)
+            put("coasting_km", trip.coastingDistanceKm)
+            put("max_g", trip.maxCombinedG)
+            put("peak_hp", trip.peakEstimatedHp)
+            if (trip.best0To100Sec != null) put("best_0_100_s", trip.best0To100Sec) else putNull("best_0_100_s")
+            put("completed_laps", trip.completedLapsCount)
+            if (trip.bestLapMs != null) put("best_lap_ms", trip.bestLapMs) else putNull("best_lap_ms")
             put("est_fuel_liters", trip.estimatedFuelLiters)
             put("idle_fuel_liters", trip.trafficIdleFuelLiters)
             put("is_simulated", if (trip.isSimulated) 1 else 0)
@@ -168,9 +185,27 @@ class TripDatabaseHelper(context: Context) :
         writableDatabase.delete(TABLE_TRIPS, null, null)
     }
 
+    private fun Cursor.getDoubleOrNull(colName: String): Double? {
+        val idx = getColumnIndex(colName)
+        return if (idx < 0 || isNull(idx)) null else getDouble(idx)
+    }
+
+    private fun Cursor.getLongOrNull(colName: String): Long? {
+        val idx = getColumnIndex(colName)
+        return if (idx < 0 || isNull(idx)) null else getLong(idx)
+    }
+
+    private fun Cursor.getIntOrDefault(colName: String, default: Int): Int {
+        val idx = getColumnIndex(colName)
+        return if (idx < 0 || isNull(idx)) default else getInt(idx)
+    }
+
+    private fun Cursor.getDoubleOrDefault(colName: String, default: Double): Double {
+        val idx = getColumnIndex(colName)
+        return if (idx < 0 || isNull(idx)) default else getDouble(idx)
+    }
+
     private fun Cursor.toTripRecord(): TripRecord {
-        val minSpeedIdx = getColumnIndexOrThrow("min_moving_kmh")
-        val minSpeed = if (isNull(minSpeedIdx)) null else getDouble(minSpeedIdx)
         val categoryRaw = getString(getColumnIndexOrThrow("category"))
         val category = runCatching { TripCategory.valueOf(categoryRaw) }
             .getOrDefault(TripCategory.COMMUTE)
@@ -195,12 +230,19 @@ class TripDatabaseHelper(context: Context) :
             movingAvgSpeedKmh = getDouble(getColumnIndexOrThrow("moving_avg_kmh")),
             overallAvgSpeedKmh = getDouble(getColumnIndexOrThrow("overall_avg_kmh")),
             maxSpeedKmh = getDouble(getColumnIndexOrThrow("max_speed_kmh")),
-            minMovingSpeedKmh = minSpeed,
+            minMovingSpeedKmh = getDoubleOrNull("min_moving_kmh"),
             trafficStopCount = getInt(getColumnIndexOrThrow("traffic_stop_count")),
             hardBrakeCount = getInt(getColumnIndexOrThrow("hard_brake_count")),
             rapidAccelCount = getInt(getColumnIndexOrThrow("rapid_accel_count")),
             overspeedDurationMs = getLong(getColumnIndexOrThrow("overspeed_ms")),
             smoothnessScore = getInt(getColumnIndexOrThrow("smoothness_score")),
+            ecoScore = getIntOrDefault("eco_score", 88),
+            coastingDistanceKm = getDoubleOrDefault("coasting_km", 0.0),
+            maxCombinedG = getDoubleOrDefault("max_g", 0.0),
+            peakEstimatedHp = getIntOrDefault("peak_hp", 0),
+            best0To100Sec = getDoubleOrNull("best_0_100_s"),
+            completedLapsCount = getIntOrDefault("completed_laps", 0),
+            bestLapMs = getLongOrNull("best_lap_ms"),
             estimatedFuelLiters = getDouble(getColumnIndexOrThrow("est_fuel_liters")),
             trafficIdleFuelLiters = getDouble(getColumnIndexOrThrow("idle_fuel_liters")),
             isSimulated = getInt(getColumnIndexOrThrow("is_simulated")) == 1,
@@ -211,7 +253,7 @@ class TripDatabaseHelper(context: Context) :
 
     companion object {
         private const val DATABASE_NAME = "captains_log.db"
-        private const val DATABASE_VERSION = 1
+        private const val DATABASE_VERSION = 2
         private const val TABLE_TRIPS = "trips"
     }
 }

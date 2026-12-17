@@ -6,15 +6,18 @@ import com.captainslog.drivetracker.data.SettingsStore
 import com.captainslog.drivetracker.data.TripDatabaseHelper
 import com.captainslog.drivetracker.data.TripRepository
 import com.captainslog.drivetracker.service.DriveSessionController
+import com.captainslog.drivetracker.tracking.GMeterSensorManager
 
 class AppContainer(app: Application) {
     val tripDatabaseHelper = TripDatabaseHelper(app)
     val tripRepository = TripRepository(tripDatabaseHelper)
     val settingsStore: SettingsStore = DriveSettingsRepository(app)
+    val gMeterSensorManager = GMeterSensorManager(app)
     val sessionController = DriveSessionController(
         appContext = app,
         tripRepository = tripRepository,
         settingsStore = settingsStore,
+        gMeterManager = gMeterSensorManager,
     )
 }
 

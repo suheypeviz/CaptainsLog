@@ -2,6 +2,7 @@ package com.captainslog.drivetracker.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,12 +13,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -33,59 +38,77 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.captainslog.drivetracker.data.SampleTripsFactory
 import com.captainslog.drivetracker.data.TripRepository
+import com.captainslog.drivetracker.model.AppLanguage
+import com.captainslog.drivetracker.model.BadgeTier
 import com.captainslog.drivetracker.model.DriveSettings
+import com.captainslog.drivetracker.model.DriverBadgeStatus
 import com.captainslog.drivetracker.model.LifetimeInsights
-import com.captainslog.drivetracker.ui.theme.AlertCrimson
+import com.captainslog.drivetracker.model.ThemeMode
+import com.captainslog.drivetracker.tracking.BadgeEngine
+import com.captainslog.drivetracker.ui.components.CockpitIcons
+import com.captainslog.drivetracker.ui.i18n.appStrings
 import com.captainslog.drivetracker.ui.theme.CaptainsLogTheme
-import com.captainslog.drivetracker.ui.theme.CockpitBorder
-import com.captainslog.drivetracker.ui.theme.CockpitCard
-import com.captainslog.drivetracker.ui.theme.TelemetryCyan
-import com.captainslog.drivetracker.ui.theme.TelemetryEmerald
-import com.captainslog.drivetracker.ui.theme.TextSecondaryDark
-import com.captainslog.drivetracker.ui.theme.TrafficAmber
+import com.captainslog.drivetracker.ui.theme.CockpitTheme
 import com.captainslog.drivetracker.ui.util.DriveFormatters
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
 fun InsightsSettingsScreen(
     insights: LifetimeInsights,
+    badges: List<DriverBadgeStatus>,
     settings: DriveSettings,
     onUpdateSettings: ((DriveSettings) -> DriveSettings) -> Unit,
+    onPlayTestChime: () -> Unit,
     onSeedSampleTrips: () -> Unit,
     onClearAllTrips: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = CockpitTheme.palette
+    val strings = appStrings()
     var confirmClear by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = modifier
             .fillMaxSize()
+            .background(palette.background)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(
-            text = "LIFETIME ANALYTICS & PREFERENCES",
+            text = strings.insightsTag,
             style = MaterialTheme.typography.labelSmall,
-            color = TelemetryCyan,
+            color = palette.primaryAccent,
         )
         Text(
-            text = "Insights & Settings",
+            text = strings.insightsTitle,
             style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onBackground,
+            color = palette.textPrimary,
         )
+
+        // Appearance (Pure White Light / Dark / Follow System) & 4-Language Switcher Card
+        AppearanceAndLanguageCard(
+            settings = settings,
+            onUpdateSettings = onUpdateSettings,
+        )
+
+        // Driver Badges Showcase Gallery (Smooth Operator, Hypermiler, Apex Predator, etc.)
+        DriverBadgesGalleryCard(badges = badges)
 
         // Hero Lifetime Summary Card
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = CockpitCard,
+            color = palette.card,
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, CockpitBorder, RoundedCornerShape(22.dp)),
+                .border(1.dp, palette.border, RoundedCornerShape(22.dp)),
         ) {
             Column(
                 modifier = Modifier.padding(18.dp),
@@ -98,20 +121,20 @@ fun InsightsSettingsScreen(
                 ) {
                     Column {
                         Text(
-                            text = "TOTAL KILOMETERS LOGGED",
+                            text = strings.totalKmLogged,
                             style = MaterialTheme.typography.labelSmall,
-                            color = TelemetryCyan,
+                            color = palette.primaryAccent,
                         )
                         Text(
                             text = "${DriveFormatters.formatDistanceKm(insights.totalDistanceKm)} km",
                             style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = palette.textPrimary,
                         )
                     }
                     Text(
-                        text = "${insights.tripCount} drives",
+                        text = "${insights.tripCount} ${strings.drivesCountSuffix}",
                         style = MaterialTheme.typography.titleMedium,
-                        color = TelemetryEmerald,
+                        color = palette.emerald,
                     )
                 }
 
@@ -120,17 +143,17 @@ fun InsightsSettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     TelemetryMetricTile(
-                        label = "ACTUAL DRIVE TIME",
+                        label = strings.actualDriveTime,
                         value = DriveFormatters.formatDurationCompact(insights.totalActiveDriveMs),
-                        subValue = "Moving Avg ${DriveFormatters.formatSpeed(insights.avgMovingSpeedKmh)} km/h",
-                        accent = TelemetryEmerald,
+                        subValue = "Avg ${DriveFormatters.formatSpeed(insights.avgMovingSpeedKmh)} km/h",
+                        accent = palette.emerald,
                         modifier = Modifier.weight(1f),
                     )
                     TelemetryMetricTile(
-                        label = "SPENT IN TRAFFIC",
+                        label = strings.timeInTraffic,
                         value = DriveFormatters.formatDurationCompact(insights.totalTrafficMs),
                         subValue = "${insights.trafficSharePercent}% • ${insights.totalTrafficStops} stops",
-                        accent = TrafficAmber,
+                        accent = palette.amber,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -140,17 +163,17 @@ fun InsightsSettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     TelemetryMetricTile(
-                        label = "PEAK / MIN MOVING",
-                        value = "${DriveFormatters.formatSpeedWhole(insights.allTimeMaxSpeedKmh)} / ${insights.lowestMovingSpeedKmh?.let { DriveFormatters.formatSpeedWhole(it) } ?: "--"} km/h",
-                        subValue = "Overall Avg ${DriveFormatters.formatSpeed(insights.avgOverallSpeedKmh)} km/h",
-                        accent = TelemetryCyan,
+                        label = "${strings.ecoScoreLabel} & GLIDE",
+                        value = "Eco ${insights.avgEcoScore} • Smooth ${insights.avgSmoothnessScore}",
+                        subValue = "${DriveFormatters.formatDistanceKm(insights.totalCoastingKm)} km ${strings.legendCoast.lowercase()}",
+                        accent = palette.emerald,
                         modifier = Modifier.weight(1f),
                     )
                     TelemetryMetricTile(
-                        label = "FUEL & SMOOTHNESS",
-                        value = DriveFormatters.formatFuelLiters(insights.totalFuelLiters),
-                        subValue = "${DriveFormatters.formatFuelLiters(insights.totalTrafficFuelLiters)} idle • Score ${insights.avgSmoothnessScore}",
-                        accent = TelemetryEmerald,
+                        label = strings.petrolheadHeader.take(15),
+                        value = "${DriveFormatters.formatG(insights.allTimeMaxG)} • ${insights.allTimePeakHp} HP",
+                        subValue = "0–100: ${DriveFormatters.formatBenchmarkSec(insights.allTimeBest0To100Sec)} • ${insights.totalTrackLaps} laps",
+                        accent = palette.purple,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -159,9 +182,9 @@ fun InsightsSettingsScreen(
                     val maxCatKm = insights.distanceByCategory.values.maxOrNull()?.coerceAtLeast(0.1) ?: 1.0
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "DISTANCE BY TRIP CATEGORY",
+                        text = strings.distanceByCategory,
                         style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondaryDark,
+                        color = palette.textSecondary,
                     )
                     insights.distanceByCategory.entries
                         .sortedByDescending { it.value }
@@ -171,11 +194,15 @@ fun InsightsSettingsScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Text(cat.label, style = MaterialTheme.typography.bodyMedium)
                                     Text(
-                                        "${DriveFormatters.formatDistanceKm(km)} km",
+                                        text = strings.categoryLabel(cat),
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = TelemetryCyan,
+                                        color = palette.textPrimary,
+                                    )
+                                    Text(
+                                        text = "${DriveFormatters.formatDistanceKm(km)} km",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = palette.primaryAccent,
                                     )
                                 }
                                 Box(
@@ -183,13 +210,13 @@ fun InsightsSettingsScreen(
                                         .fillMaxWidth()
                                         .height(6.dp)
                                         .clip(RoundedCornerShape(50))
-                                        .background(CockpitBorder),
+                                        .background(palette.border),
                                 ) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth((km / maxCatKm).toFloat().coerceIn(0.04f, 1f))
                                             .fillMaxHeight()
-                                            .background(TelemetryCyan),
+                                            .background(palette.primaryAccent),
                                     )
                                 }
                             }
@@ -198,41 +225,41 @@ fun InsightsSettingsScreen(
             }
         }
 
-        // Settings Section
+        // Telemetry Thresholds, Chime Sound & Vehicle Physics Settings Card
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = CockpitCard,
+            color = palette.card,
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, CockpitBorder, RoundedCornerShape(22.dp)),
+                .border(1.dp, palette.border, RoundedCornerShape(22.dp)),
         ) {
             Column(
                 modifier = Modifier.padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text(
-                    text = "TELEMETRY THRESHOLDS",
+                    text = strings.settingsThresholdsTitle,
                     style = MaterialTheme.typography.labelSmall,
-                    color = TelemetryCyan,
+                    color = palette.primaryAccent,
                 )
 
-                // Traffic Stop Speed Threshold
+                // Traffic Stop Threshold
                 Column {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text("Traffic / Stopped Threshold", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.trafficThresholdLabel, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
                         Text(
                             "${DriveFormatters.formatSpeed(settings.trafficThresholdKmh)} km/h",
                             style = MaterialTheme.typography.titleMedium,
-                            color = TrafficAmber,
+                            color = palette.amber,
                         )
                     }
                     Text(
-                        "Speeds below this threshold during an active drive count toward Time in Traffic.",
+                        strings.trafficThresholdDesc,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondaryDark,
+                        color = palette.textSecondary,
                     )
                     Slider(
                         value = settings.trafficThresholdKmh.toFloat(),
@@ -244,19 +271,19 @@ fun InsightsSettingsScreen(
                     )
                 }
 
-                // Speed Alert Toggle & Threshold
-                Column {
+                // Speed Limit Alert + Subtle Acoustic Chime
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Speed Limit Alert", style = MaterialTheme.typography.titleMedium)
+                            Text(strings.speedLimitAlertLabel, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
                             Text(
-                                "Highlight speedometer above ${DriveFormatters.formatSpeedWhole(settings.speedLimitAlertKmh)} km/h",
+                                "${DriveFormatters.formatSpeedWhole(settings.speedLimitAlertKmh)} km/h",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = TextSecondaryDark,
+                                color = palette.crimson,
                             )
                         }
                         Switch(
@@ -273,22 +300,49 @@ fun InsightsSettingsScreen(
                                 val rounded = ((v / 5f).roundToInt() * 5).toDouble()
                                 onUpdateSettings { it.copy(speedLimitAlertKmh = rounded) }
                             },
-                            valueRange = 50f..160f,
+                            valueRange = 50f..180f,
                         )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(strings.speedAlertSoundLabel, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                                Text(
+                                    strings.speedAlertSoundDesc,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.textSecondary,
+                                )
+                            }
+                            Switch(
+                                checked = settings.enableSpeedAlertSound,
+                                onCheckedChange = { snd ->
+                                    onUpdateSettings { it.copy(enableSpeedAlertSound = snd) }
+                                },
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onPlayTestChime,
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Text(strings.btnTestChime, color = palette.primaryAccent)
+                        }
                     }
                 }
 
-                // Fuel Economy Profile
+                // Fuel Economy Baseline
                 Column {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text("Vehicle Fuel Consumption", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.fuelConsumptionLabel, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
                         Text(
                             "${DriveFormatters.formatSpeed(settings.fuelLitersPer100Km)} L/100km",
                             style = MaterialTheme.typography.titleMedium,
-                            color = TelemetryEmerald,
+                            color = palette.emerald,
                         )
                     }
                     Slider(
@@ -301,6 +355,29 @@ fun InsightsSettingsScreen(
                     )
                 }
 
+                // Vehicle Mass (kg) for Wheel HP & Braking Energy Math
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(strings.vehicleMassLabel, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                        Text(
+                            "${settings.vehicleMassKg.roundToInt()} kg",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = palette.purple,
+                        )
+                    }
+                    Slider(
+                        value = settings.vehicleMassKg.toFloat(),
+                        onValueChange = { v ->
+                            val rounded = ((v / 25f).roundToInt() * 25).toDouble()
+                            onUpdateSettings { it.copy(vehicleMassKg = rounded) }
+                        },
+                        valueRange = 900f..2800f,
+                    )
+                }
+
                 // Keep Screen Awake
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -308,11 +385,11 @@ fun InsightsSettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Keep Screen On While Driving", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.keepScreenOnLabel, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
                         Text(
-                            "Prevents display sleep while the cockpit is recording.",
+                            strings.keepScreenOnDesc,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = TextSecondaryDark,
+                            color = palette.textSecondary,
                         )
                     }
                     Switch(
@@ -325,7 +402,7 @@ fun InsightsSettingsScreen(
             }
         }
 
-        // Data Management Card
+        // Sample Data & Clear Actions
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -334,13 +411,13 @@ fun InsightsSettingsScreen(
                 onClick = onSeedSampleTrips,
                 modifier = Modifier.weight(1f),
             ) {
-                Text("Add Sample Drives")
+                Text(strings.btnLoadSamples, color = palette.textPrimary)
             }
             OutlinedButton(
                 onClick = { confirmClear = true },
                 modifier = Modifier.weight(1f),
             ) {
-                Text("Clear Logbook", color = AlertCrimson)
+                Text(strings.btnClearLogbook, color = palette.crimson)
             }
         }
 
@@ -350,37 +427,260 @@ fun InsightsSettingsScreen(
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text("Clear all recorded trips?") },
-            text = { Text("This permanently removes all saved drives from local storage.") },
+            containerColor = palette.card,
+            title = { Text(strings.clearConfirmTitle, color = palette.textPrimary) },
+            text = { Text(strings.clearConfirmBody, color = palette.textSecondary) },
             confirmButton = {
                 Button(
                     onClick = {
                         confirmClear = false
                         onClearAllTrips()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = AlertCrimson),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.crimson),
                 ) {
-                    Text("Clear All")
+                    Text(strings.btnDelete, color = Color.White)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { confirmClear = false }) {
-                    Text("Cancel")
+                    Text(strings.btnCancel)
                 }
             },
         )
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF090E17)
 @Composable
-fun InsightsSettingsScreenPreview() {
+private fun AppearanceAndLanguageCard(
+    settings: DriveSettings,
+    onUpdateSettings: ((DriveSettings) -> DriveSettings) -> Unit,
+) {
+    val palette = CockpitTheme.palette
+    val strings = appStrings()
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = palette.card,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, palette.border, RoundedCornerShape(22.dp)),
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = strings.settingsAppearanceTitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.primaryAccent,
+            )
+
+            Text(
+                text = strings.themeModeLabel,
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.textPrimary,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ThemeMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = settings.themeMode == mode,
+                        onClick = { onUpdateSettings { it.copy(themeMode = mode) } },
+                        label = { Text(strings.themeLabel(mode)) },
+                    )
+                }
+            }
+
+            Text(
+                text = strings.languageLabel,
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.textPrimary,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AppLanguage.entries.forEach { lang ->
+                    val label = if (lang == AppLanguage.SYSTEM) {
+                        strings.systemLanguageOption
+                    } else {
+                        lang.nativeName
+                    }
+                    FilterChip(
+                        selected = settings.language == lang,
+                        onClick = { onUpdateSettings { it.copy(language = lang) } },
+                        label = { Text(label) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DriverBadgesGalleryCard(badges: List<DriverBadgeStatus>) {
+    val palette = CockpitTheme.palette
+    val strings = appStrings()
+    val unlockedCount = badges.count { it.isUnlocked }
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = palette.card,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, palette.border, RoundedCornerShape(22.dp)),
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = CockpitIcons.Medal,
+                        contentDescription = null,
+                        tint = palette.amber,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = strings.badgesSectionTitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.amber,
+                    )
+                }
+                Text(
+                    text = String.format(Locale.US, strings.badgesUnlockedFormat, unlockedCount, badges.size),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = palette.emerald,
+                )
+            }
+
+            badges.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    pair.forEach { badge ->
+                        BadgeTile(
+                            badge = badge,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (pair.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BadgeTile(
+    badge: DriverBadgeStatus,
+    modifier: Modifier = Modifier,
+) {
+    val palette = CockpitTheme.palette
+    val strings = appStrings()
+    val copy = strings.badgeCopy(badge.id)
+
+    val tierColor = when (badge.tier) {
+        BadgeTier.BRONZE -> Color(0xFFD97706)
+        BadgeTier.SILVER -> palette.primaryAccent
+        BadgeTier.GOLD -> palette.amber
+        BadgeTier.PLATINUM -> palette.purple
+    }
+    val borderColor = if (badge.isUnlocked) tierColor.copy(alpha = 0.7f) else palette.border
+    val bgColor = if (badge.isUnlocked) tierColor.copy(alpha = 0.08f) else palette.cardElevated
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(bgColor)
+            .border(1.dp, borderColor, RoundedCornerShape(16.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(if (badge.isUnlocked) tierColor.copy(alpha = 0.22f) else palette.border),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = CockpitIcons.Medal,
+                    contentDescription = null,
+                    tint = if (badge.isUnlocked) tierColor else palette.textSecondary,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+            Text(
+                text = badge.progressLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (badge.isUnlocked) tierColor else palette.textSecondary,
+            )
+        }
+
+        Text(
+            text = copy.title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = if (badge.isUnlocked) palette.textPrimary else palette.textSecondary,
+        )
+        Text(
+            text = copy.description,
+            style = MaterialTheme.typography.bodyMedium,
+            color = palette.textSecondary,
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(5.dp)
+                .clip(RoundedCornerShape(50))
+                .background(palette.border),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(badge.progressFraction.coerceIn(0f, 1f))
+                    .fillMaxHeight()
+                    .background(if (badge.isUnlocked) tierColor else palette.primaryAccent.copy(alpha = 0.6f)),
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun InsightsLightPreview() {
     val samples = SampleTripsFactory.createSampleTrips()
-    CaptainsLogTheme {
+    val insights = TripRepository.computeInsights(samples)
+    CaptainsLogTheme(themeMode = ThemeMode.LIGHT) {
         InsightsSettingsScreen(
-            insights = TripRepository.computeInsights(samples),
-            settings = DriveSettings(),
+            insights = insights,
+            badges = BadgeEngine.evaluateBadges(samples, insights),
+            settings = DriveSettings(themeMode = ThemeMode.LIGHT),
             onUpdateSettings = {},
+            onPlayTestChime = {},
             onSeedSampleTrips = {},
             onClearAllTrips = {},
         )

@@ -29,12 +29,14 @@ object TripExporter {
                 escapeXml(
                     String.format(
                         Locale.US,
-                        "Distance: %.2f km | Moving Avg: %.1f km/h | Overall Avg: %.1f km/h | Max: %.1f km/h | TrafficStops: %d",
+                        "Distance: %.2f km | Moving Avg: %.1f km/h | Overall Avg: %.1f km/h | Max: %.1f km/h | TrafficStops: %d | EcoScore: %d | MaxG: %.2f",
                         trip.distanceKm,
                         trip.movingAvgSpeedKmh,
                         trip.overallAvgSpeedKmh,
                         trip.maxSpeedKmh,
                         trip.trafficStopCount,
+                        trip.ecoScore,
+                        trip.maxCombinedG,
                     )
                 )
             }</desc>"
@@ -42,7 +44,7 @@ object TripExporter {
         sb.appendLine("  </metadata>")
         sb.appendLine("  <trk>")
         sb.appendLine("    <name>${escapeXml(trip.title)}</name>")
-        sb.appendLine("    <type>${escapeXml(trip.category.label)}</type>")
+        sb.appendLine("    <type>${escapeXml(trip.category.name)}</type>")
         sb.appendLine("    <trkseg>")
         for (pt in trip.routePoints) {
             sb.appendLine(
@@ -60,6 +62,8 @@ object TripExporter {
             sb.appendLine("        <extensions>")
             sb.appendLine(String.format(Locale.US, "          <speedKmh>%.2f</speedKmh>", pt.speedKmh))
             sb.appendLine("          <inTraffic>${pt.isTrafficStop}</inTraffic>")
+            sb.appendLine("          <coasting>${pt.isCoasting}</coasting>")
+            sb.appendLine(String.format(Locale.US, "          <combinedG>%.2f</combinedG>", pt.combinedG))
             sb.appendLine("        </extensions>")
             sb.appendLine("      </trkpt>")
         }
@@ -74,7 +78,7 @@ object TripExporter {
         val sb = StringBuilder()
         sb.appendLine("# Captain's Log Trip Summary")
         sb.appendLine("Title,${escapeCsv(trip.title)}")
-        sb.appendLine("Category,${escapeCsv(trip.category.label)}")
+        sb.appendLine("Category,${escapeCsv(trip.category.name)}")
         sb.appendLine("StartUTC,${isoFormatter.format(Instant.ofEpochMilli(trip.startTimeMs))}")
         sb.appendLine("EndUTC,${isoFormatter.format(Instant.ofEpochMilli(trip.endTimeMs))}")
         sb.appendLine(String.format(Locale.US, "DistanceKm,%.3f", trip.distanceKm))
@@ -88,19 +92,26 @@ object TripExporter {
         )
         sb.appendLine("TrafficStopCount,${trip.trafficStopCount}")
         sb.appendLine("SmoothnessScore,${trip.smoothnessScore}")
+        sb.appendLine("EcoScore,${trip.ecoScore}")
+        sb.appendLine(String.format(Locale.US, "CoastingDistanceKm,%.3f", trip.coastingDistanceKm))
+        sb.appendLine(String.format(Locale.US, "MaxCombinedG,%.2f", trip.maxCombinedG))
+        sb.appendLine("PeakEstimatedHp,${trip.peakEstimatedHp}")
+        sb.appendLine("CompletedLaps,${trip.completedLapsCount}")
         sb.appendLine()
-        sb.appendLine("timestamp_utc,latitude,longitude,speed_kmh,in_traffic,overspeed")
+        sb.appendLine("timestamp_utc,latitude,longitude,speed_kmh,in_traffic,overspeed,coasting,combined_g")
         for (pt in trip.routePoints) {
             sb.appendLine(
                 String.format(
                     Locale.US,
-                    "%s,%.6f,%.6f,%.2f,%b,%b",
+                    "%s,%.6f,%.6f,%.2f,%b,%b,%b,%.2f",
                     isoFormatter.format(Instant.ofEpochMilli(pt.timestampMs)),
                     pt.latitude,
                     pt.longitude,
                     pt.speedKmh,
                     pt.isTrafficStop,
                     pt.isOverspeed,
+                    pt.isCoasting,
+                    pt.combinedG,
                 )
             )
         }

@@ -5,7 +5,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import com.captainslog.drivetracker.model.DriveSettings
 import com.captainslog.drivetracker.model.DriveStatus
+import com.captainslog.drivetracker.model.GForceSnapshot
 import com.captainslog.drivetracker.model.LiveDriveSnapshot
+import com.captainslog.drivetracker.model.ThemeMode
 import com.captainslog.drivetracker.ui.screens.CockpitScreen
 import com.captainslog.drivetracker.ui.theme.CaptainsLogTheme
 import org.junit.Rule
@@ -19,7 +21,7 @@ class CockpitScreenTest {
     @Test
     fun cockpitScreen_displaysDistanceSpeedsAndTrafficTime() {
         composeTestRule.setContent {
-            CaptainsLogTheme {
+            CaptainsLogTheme(themeMode = ThemeMode.LIGHT) {
                 CockpitScreen(
                     snapshot = LiveDriveSnapshot(
                         status = DriveStatus.MOVING,
@@ -33,7 +35,8 @@ class CockpitScreenTest {
                         minMovingSpeedKmh = 14.2,
                         trafficStopCount = 3,
                     ),
-                    settings = DriveSettings(),
+                    gForce = GForceSnapshot(),
+                    settings = DriveSettings(themeMode = ThemeMode.LIGHT),
                     lastCompletedTrip = null,
                     permissionDeniedNotice = false,
                     onStartGpsDrive = {},

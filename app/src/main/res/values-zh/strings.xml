@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">船长行车日志</string>
+    <string name="notification_channel_name">实时行车记录</string>
+    <string name="notification_channel_desc">在记录行程期间显示实时里程、车速和拥堵耗时。</string>
+</resources>

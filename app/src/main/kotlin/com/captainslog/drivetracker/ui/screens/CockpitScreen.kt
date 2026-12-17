@@ -45,9 +45,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.captainslog.drivetracker.data.SampleTripsFactory
+import com.captainslog.drivetracker.model.CockpitTelemetryLens
 import com.captainslog.drivetracker.model.DriveSettings
 import com.captainslog.drivetracker.model.DriveStatus
+import com.captainslog.drivetracker.model.EcoState
+import com.captainslog.drivetracker.model.GForceSnapshot
+import com.captainslog.drivetracker.model.HypermilingSnapshot
 import com.captainslog.drivetracker.model.LiveDriveSnapshot
+import com.captainslog.drivetracker.model.PerformanceBenchmarks
+import com.captainslog.drivetracker.model.ThemeMode
 import com.captainslog.drivetracker.model.TripCategory
 import com.captainslog.drivetracker.model.TripRecord
 import com.captainslog.drivetracker.tracking.GeoMath
@@ -55,19 +61,16 @@ import com.captainslog.drivetracker.ui.components.CockpitIcons
 import com.captainslog.drivetracker.ui.components.RoutePathCanvas
 import com.captainslog.drivetracker.ui.components.SpeedTimelineChart
 import com.captainslog.drivetracker.ui.components.SpeedometerGauge
-import com.captainslog.drivetracker.ui.theme.AlertCrimson
+import com.captainslog.drivetracker.ui.i18n.appStrings
 import com.captainslog.drivetracker.ui.theme.CaptainsLogTheme
-import com.captainslog.drivetracker.ui.theme.CockpitBorder
-import com.captainslog.drivetracker.ui.theme.CockpitCard
-import com.captainslog.drivetracker.ui.theme.TelemetryCyan
-import com.captainslog.drivetracker.ui.theme.TelemetryEmerald
-import com.captainslog.drivetracker.ui.theme.TextSecondaryDark
-import com.captainslog.drivetracker.ui.theme.TrafficAmber
+import com.captainslog.drivetracker.ui.theme.CockpitTheme
 import com.captainslog.drivetracker.ui.util.DriveFormatters
+import java.util.Locale
 
 @Composable
 fun CockpitScreen(
     snapshot: LiveDriveSnapshot,
+    gForce: GForceSnapshot,
     settings: DriveSettings,
     lastCompletedTrip: TripRecord?,
     permissionDeniedNotice: Boolean,
@@ -80,24 +83,56 @@ fun CockpitScreen(
     onDismissCompletedBanner: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = CockpitTheme.palette
+    val strings = appStrings()
+
     var selectedVisualTab by rememberSaveable { mutableIntStateOf(0) }
+    var selectedLens by rememberSaveable { mutableStateOf(CockpitTelemetryLens.BALANCED) }
     var showFinishDialog by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = modifier
             .fillMaxSize()
+            .background(palette.background)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(13.dp),
     ) {
-        // Top cockpit status header
         CockpitHeaderRow(snapshot = snapshot)
+
+        // Cockpit Telemetry Lens Switcher: Balanced | Hypermiler | Petrolhead
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            CockpitLensPill(
+                text = strings.lensBalanced,
+                selected = selectedLens == CockpitTelemetryLens.BALANCED,
+                accent = palette.primaryAccent,
+                onClick = { selectedLens = CockpitTelemetryLens.BALANCED },
+                modifier = Modifier.weight(1f),
+            )
+            CockpitLensPill(
+                text = strings.lensHypermiler,
+                selected = selectedLens == CockpitTelemetryLens.HYPERMILING,
+                accent = palette.emerald,
+                onClick = { selectedLens = CockpitTelemetryLens.HYPERMILING },
+                modifier = Modifier.weight(1f),
+            )
+            CockpitLensPill(
+                text = strings.lensPetrolhead,
+                selected = selectedLens == CockpitTelemetryLens.PETROLHEAD,
+                accent = palette.purple,
+                onClick = { selectedLens = CockpitTelemetryLens.PETROLHEAD },
+                modifier = Modifier.weight(1f),
+            )
+        }
 
         if (permissionDeniedNotice) {
             StatusBannerCard(
-                accent = TrafficAmber,
-                title = "Location permission required for real GPS",
-                subtitle = "Grant location access to track real drives, or tap Simulate Drive below to test indoor telemetry.",
+                accent = palette.amber,
+                title = strings.permRequiredTitle,
+                subtitle = strings.permRequiredSubtitle,
             )
         }
 
@@ -112,10 +147,10 @@ fun CockpitScreen(
         // Speedometer Gauge Card
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = CockpitCard,
+            color = palette.card,
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, CockpitBorder, RoundedCornerShape(24.dp)),
+                .border(1.dp, palette.border, RoundedCornerShape(24.dp)),
         ) {
             Column(
                 modifier = Modifier
@@ -134,15 +169,14 @@ fun CockpitScreen(
                 if (snapshot.isCurrentlyOverspeed) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "SPEED ALERT • ABOVE ${DriveFormatters.formatSpeedWhole(settings.speedLimitAlertKmh)} KM/H",
+                        text = "${strings.speedAlertBanner} • > ${DriveFormatters.formatSpeedWhole(settings.speedLimitAlertKmh)} KM/H",
                         style = MaterialTheme.typography.labelSmall,
-                        color = AlertCrimson,
+                        color = palette.crimson,
                     )
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Primary Drive Controls right inside Cockpit hero card
                 DriveControlsBar(
                     status = snapshot.status,
                     onStartGpsDrive = onStartGpsDrive,
@@ -151,6 +185,41 @@ fun CockpitScreen(
                     onResumeDrive = onResumeDrive,
                     onRequestFinish = { showFinishDialog = true },
                 )
+            }
+        }
+
+        // Contextual Hypermiling OR Petrolhead Live Panel!
+        when (selectedLens) {
+            CockpitTelemetryLens.HYPERMILING -> {
+                HypermilingCoachCard(hypermiling = snapshot.hypermiling)
+            }
+            CockpitTelemetryLens.PETROLHEAD -> {
+                PetrolheadCockpitCard(
+                    performance = snapshot.performance,
+                    gForce = gForce,
+                )
+            }
+            CockpitTelemetryLens.BALANCED -> {
+                // Compact Eco + G quick bar so both hypermilers & petrolheads get instant feedback
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    TelemetryMetricTile(
+                        label = strings.ecoScoreLabel,
+                        value = "${snapshot.hypermiling.ecoScore} / 100",
+                        subValue = "${DriveFormatters.formatDistanceKm(snapshot.hypermiling.coastingDistanceKm)} km ${strings.legendCoast.lowercase()}",
+                        accent = palette.emerald,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TelemetryMetricTile(
+                        label = strings.liveGForceLabel,
+                        value = DriveFormatters.formatG(gForce.combinedG),
+                        subValue = "${strings.peakGLabel} ${DriveFormatters.formatG(maxOf(gForce.maxCombinedG, snapshot.gForce.maxCombinedG))} • ${snapshot.performance.peakEstimatedHp} HP",
+                        accent = palette.purple,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
 
@@ -169,17 +238,17 @@ fun CockpitScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             TelemetryMetricTile(
-                label = "MOVING AVG SPEED",
+                label = strings.movingAvgSpeed,
                 value = "${DriveFormatters.formatSpeed(snapshot.movingAvgSpeedKmh)} km/h",
-                subValue = "Overall ${DriveFormatters.formatSpeed(snapshot.overallAvgSpeedKmh)} km/h",
-                accent = TelemetryCyan,
+                subValue = "${strings.overallAvgPrefix} ${DriveFormatters.formatSpeed(snapshot.overallAvgSpeedKmh)} km/h",
+                accent = palette.primaryAccent,
                 modifier = Modifier.weight(1f),
             )
             TelemetryMetricTile(
-                label = "MAX SPEED",
+                label = strings.maxSpeed,
                 value = "${DriveFormatters.formatSpeed(snapshot.maxSpeedKmh)} km/h",
-                subValue = "Limit ${DriveFormatters.formatSpeedWhole(settings.speedLimitAlertKmh)} km/h",
-                accent = if (snapshot.maxSpeedKmh > settings.speedLimitAlertKmh) AlertCrimson else TelemetryEmerald,
+                subValue = "${strings.limitPrefix} ${DriveFormatters.formatSpeedWhole(settings.speedLimitAlertKmh)} km/h",
+                accent = if (snapshot.maxSpeedKmh > settings.speedLimitAlertKmh) palette.crimson else palette.emerald,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -189,17 +258,17 @@ fun CockpitScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             TelemetryMetricTile(
-                label = "MIN MOVING SPEED",
+                label = strings.minMovingSpeed,
                 value = snapshot.minMovingSpeedKmh?.let { "${DriveFormatters.formatSpeed(it)} km/h" } ?: "-- km/h",
-                subValue = "Excludes stops < ${DriveFormatters.formatSpeed(settings.trafficThresholdKmh)} km/h",
-                accent = TelemetryCyan,
+                subValue = String.format(Locale.US, strings.excludesStopsBelowFormat, DriveFormatters.formatSpeed(settings.trafficThresholdKmh)),
+                accent = palette.primaryAccent,
                 modifier = Modifier.weight(1f),
             )
             TelemetryMetricTile(
-                label = "SMOOTHNESS & FUEL",
+                label = strings.smoothnessAndFuel,
                 value = "${snapshot.smoothnessScore} / 100",
-                subValue = "${DriveFormatters.formatFuelLiters(snapshot.estimatedFuelLiters)} (${DriveFormatters.formatFuelLiters(snapshot.trafficIdleFuelLiters)} idle)",
-                accent = TelemetryEmerald,
+                subValue = "${DriveFormatters.formatFuelLiters(snapshot.estimatedFuelLiters)} (${DriveFormatters.formatFuelLiters(snapshot.trafficIdleFuelLiters)} ${strings.idleSuffix})",
+                accent = palette.emerald,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -207,10 +276,10 @@ fun CockpitScreen(
         // Live Route Map & Speed Profile Card
         Surface(
             shape = RoundedCornerShape(20.dp),
-            color = CockpitCard,
+            color = palette.card,
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, CockpitBorder, RoundedCornerShape(20.dp)),
+                .border(1.dp, palette.border, RoundedCornerShape(20.dp)),
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -222,18 +291,18 @@ fun CockpitScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "LIVE TELEMETRY",
+                        text = strings.liveTelemetryHeader,
                         style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondaryDark,
+                        color = palette.textSecondary,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         SmallTabPill(
-                            text = "Route Map",
+                            text = strings.tabRouteMap,
                             selected = selectedVisualTab == 0,
                             onClick = { selectedVisualTab = 0 },
                         )
                         SmallTabPill(
-                            text = "Speed Graph",
+                            text = strings.tabSpeedGraph,
                             selected = selectedVisualTab == 1,
                             onClick = { selectedVisualTab = 1 },
                         )
@@ -244,9 +313,9 @@ fun CockpitScreen(
                     RoutePathCanvas(
                         points = snapshot.routePoints,
                         emptyMessage = if (snapshot.isRecordingOrPaused) {
-                            "Waiting for movement fixes..."
+                            strings.routeEmptyRecording
                         } else {
-                            "Start a GPS drive or tap Simulate Drive to trace your route"
+                            strings.routeEmptyIdle
                         },
                     )
                 } else {
@@ -258,7 +327,7 @@ fun CockpitScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
     }
 
     if (showFinishDialog) {
@@ -274,12 +343,209 @@ fun CockpitScreen(
 }
 
 @Composable
+private fun HypermilingCoachCard(hypermiling: HypermilingSnapshot) {
+    val palette = CockpitTheme.palette
+    val strings = appStrings()
+
+    val stateAccent = when (hypermiling.ecoState) {
+        EcoState.DFCO_COASTING, EcoState.AERO_SWEET_SPOT -> palette.emerald
+        EcoState.HEAVY_LOAD, EcoState.HIGH_AERO_DRAG -> palette.crimson
+        EcoState.TRAFFIC_IDLE -> palette.amber
+        else -> palette.primaryAccent
+    }
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = palette.card,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, stateAccent.copy(alpha = 0.45f), RoundedCornerShape(20.dp)),
+    ) {
+        Column(
+            modifier = Modifier.padding(15.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = strings.hypermilingHeader,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.emerald,
+                )
+                Text(
+                    text = "${strings.ecoScoreLabel}: ${hypermiling.ecoScore}/100",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = palette.emerald,
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(stateAccent.copy(alpha = 0.10f))
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+            ) {
+                Text(
+                    text = strings.ecoTip(hypermiling.ecoState),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.textPrimary,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column {
+                    Text(strings.instantFuelLabel, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+                    Text(
+                        text = if (hypermiling.ecoState == EcoState.DFCO_COASTING) {
+                            "0.0 L (DFCO)"
+                        } else {
+                            DriveFormatters.formatFuelRate(hypermiling.instantFuelLPer100Km)
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = stateAccent,
+                    )
+                }
+                Column {
+                    Text(strings.coastingLabel, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+                    Text(
+                        text = "${DriveFormatters.formatDistanceKm(hypermiling.coastingDistanceKm)} km (${hypermiling.coastingPercent}%)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.emerald,
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(strings.brakeLossLabel, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+                    Text(
+                        text = String.format(Locale.US, "%.0f Wh", hypermiling.brakingEnergyLostWh),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.amber,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PetrolheadCockpitCard(
+    performance: PerformanceBenchmarks,
+    gForce: GForceSnapshot,
+) {
+    val palette = CockpitTheme.palette
+    val strings = appStrings()
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = palette.card,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, palette.purple.copy(alpha = 0.45f), RoundedCornerShape(20.dp)),
+    ) {
+        Column(
+            modifier = Modifier.padding(15.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = strings.petrolheadHeader,
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.purple,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column {
+                    Text(strings.liveGForceLabel, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+                    Text(
+                        text = DriveFormatters.formatG(gForce.combinedG),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = palette.purple,
+                    )
+                    Text(
+                        text = "${strings.peakGLabel} ${DriveFormatters.formatG(gForce.maxCombinedG)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.textSecondary,
+                    )
+                }
+                Column {
+                    Text(strings.estWheelPowerLabel, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+                    Text(
+                        text = "${performance.currentEstimatedHp} HP (${performance.currentEstimatedKw} kW)",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = palette.primaryAccent,
+                    )
+                    Text(
+                        text = "Peak ${performance.peakEstimatedHp} HP",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.textSecondary,
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(strings.zeroToHundredLabel, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+                    Text(
+                        text = DriveFormatters.formatBenchmarkSec(performance.best0To100Sec),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = palette.emerald,
+                    )
+                    Text(
+                        text = "0–60: ${DriveFormatters.formatBenchmarkSec(performance.best0To60Sec)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.textSecondary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CockpitLensPill(
+    text: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = CockpitTheme.palette
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) accent.copy(alpha = 0.14f) else palette.card)
+            .border(
+                width = 1.dp,
+                color = if (selected) accent else palette.border,
+                shape = RoundedCornerShape(12.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) accent else palette.textSecondary,
+        )
+    }
+}
+
+@Composable
 private fun CockpitHeaderRow(snapshot: LiveDriveSnapshot) {
+    val palette = CockpitTheme.palette
+    val strings = appStrings()
+
     val (statusLabel, badgeColor) = when (snapshot.status) {
-        DriveStatus.IDLE -> "STANDBY" to TextSecondaryDark
-        DriveStatus.MOVING -> "CRUISING" to TelemetryEmerald
-        DriveStatus.IN_TRAFFIC -> "IN TRAFFIC" to TrafficAmber
-        DriveStatus.PAUSED -> "PAUSED" to TextSecondaryDark
+        DriveStatus.IDLE -> strings.statusStandby to palette.textSecondary
+        DriveStatus.MOVING -> strings.statusCruising to palette.emerald
+        DriveStatus.IN_TRAFFIC -> strings.statusInTraffic to palette.amber
+        DriveStatus.PAUSED -> strings.statusPaused to palette.textSecondary
     }
 
     Row(
@@ -289,14 +555,14 @@ private fun CockpitHeaderRow(snapshot: LiveDriveSnapshot) {
     ) {
         Column {
             Text(
-                text = "CAPTAIN'S LOG",
+                text = strings.appName.uppercase(Locale.getDefault()),
                 style = MaterialTheme.typography.labelSmall,
-                color = TelemetryCyan,
+                color = palette.primaryAccent,
             )
             Text(
-                text = "Drive Telemetry",
+                text = strings.subtitleTelemetry,
                 style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground,
+                color = palette.textPrimary,
             )
         }
 
@@ -310,14 +576,14 @@ private fun CockpitHeaderRow(snapshot: LiveDriveSnapshot) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(CockpitCard)
-                        .border(1.dp, CockpitBorder, RoundedCornerShape(50))
+                        .background(palette.card)
+                        .border(1.dp, palette.border, RoundedCornerShape(50))
                         .padding(horizontal = 10.dp, vertical = 5.dp),
                 ) {
                     Text(
                         text = listOf(heading, accText).filter { it.isNotBlank() }.joinToString(" • "),
                         style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondaryDark,
+                        color = palette.textSecondary,
                     )
                 }
             }
@@ -325,7 +591,7 @@ private fun CockpitHeaderRow(snapshot: LiveDriveSnapshot) {
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(badgeColor.copy(alpha = 0.16f))
+                    .background(badgeColor.copy(alpha = 0.14f))
                     .border(1.dp, badgeColor.copy(alpha = 0.5f), RoundedCornerShape(50))
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -360,6 +626,9 @@ private fun DriveControlsBar(
     onResumeDrive: () -> Unit,
     onRequestFinish: () -> Unit,
 ) {
+    val palette = CockpitTheme.palette
+    val strings = appStrings()
+
     if (status == DriveStatus.IDLE) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -372,8 +641,8 @@ private fun DriveControlsBar(
                     .height(50.dp),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = TelemetryCyan,
-                    contentColor = Color(0xFF03232C),
+                    containerColor = palette.primaryAccent,
+                    contentColor = palette.onPrimaryAccent,
                 ),
             ) {
                 Icon(
@@ -383,7 +652,7 @@ private fun DriveControlsBar(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Start GPS Drive",
+                    text = strings.btnStartGpsDrive,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                 )
@@ -399,14 +668,14 @@ private fun DriveControlsBar(
                 Icon(
                     imageVector = CockpitIcons.Bolt,
                     contentDescription = null,
-                    tint = TrafficAmber,
+                    tint = palette.amber,
                     modifier = Modifier.size(16.dp),
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Simulate",
+                    text = strings.btnSimulate,
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = palette.textPrimary,
                 )
             }
         }
@@ -426,13 +695,14 @@ private fun DriveControlsBar(
                 Icon(
                     imageVector = if (isPaused) CockpitIcons.Play else CockpitIcons.Pause,
                     contentDescription = null,
-                    tint = if (isPaused) TelemetryEmerald else TrafficAmber,
+                    tint = if (isPaused) palette.emerald else palette.amber,
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = if (isPaused) "Resume" else "Pause",
+                    text = if (isPaused) strings.btnResume else strings.btnPause,
                     style = MaterialTheme.typography.labelLarge,
+                    color = palette.textPrimary,
                 )
             }
 
@@ -443,7 +713,7 @@ private fun DriveControlsBar(
                     .height(50.dp),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = AlertCrimson,
+                    containerColor = palette.crimson,
                     contentColor = Color.White,
                 ),
             ) {
@@ -454,7 +724,7 @@ private fun DriveControlsBar(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Finish & Save",
+                    text = strings.btnFinishSave,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                 )
@@ -472,6 +742,9 @@ fun DriveVsTrafficCard(
     trafficThresholdKmh: Double,
     modifier: Modifier = Modifier,
 ) {
+    val palette = CockpitTheme.palette
+    val strings = appStrings()
+
     val totalMs = (activeDriveMs + trafficStoppedMs).coerceAtLeast(1L)
     val driveFraction = if (activeDriveMs + trafficStoppedMs == 0L) {
         0.5f
@@ -481,10 +754,10 @@ fun DriveVsTrafficCard(
 
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = CockpitCard,
+        color = palette.card,
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, CockpitBorder, RoundedCornerShape(20.dp)),
+            .border(1.dp, palette.border, RoundedCornerShape(20.dp)),
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -496,20 +769,20 @@ fun DriveVsTrafficCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "ACTUAL DRIVE TIME",
+                        text = strings.actualDriveTime,
                         style = MaterialTheme.typography.labelSmall,
-                        color = TelemetryEmerald,
+                        color = palette.emerald,
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = DriveFormatters.formatDurationClock(activeDriveMs),
                         style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = palette.textPrimary,
                     )
                     Text(
-                        text = "Vehicle moving >= ${DriveFormatters.formatSpeed(trafficThresholdKmh)} km/h",
+                        text = "${strings.vehicleMovingAbove} ${DriveFormatters.formatSpeed(trafficThresholdKmh)} km/h",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondaryDark,
+                        color = palette.textSecondary,
                     )
                 }
 
@@ -524,48 +797,47 @@ fun DriveVsTrafficCard(
                         Icon(
                             imageVector = CockpitIcons.Traffic,
                             contentDescription = null,
-                            tint = TrafficAmber,
+                            tint = palette.amber,
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
-                            text = "TIME IN TRAFFIC",
+                            text = strings.timeInTraffic,
                             style = MaterialTheme.typography.labelSmall,
-                            color = TrafficAmber,
+                            color = palette.amber,
                         )
                     }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = DriveFormatters.formatDurationClock(trafficStoppedMs),
                         style = MaterialTheme.typography.headlineMedium,
-                        color = TrafficAmber,
+                        color = palette.amber,
                     )
                     Text(
-                        text = "$trafficSharePercent% of drive • $trafficStopCount stops",
+                        text = String.format(Locale.US, strings.ofDriveStopsFormat, trafficSharePercent, trafficStopCount),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondaryDark,
+                        color = palette.textSecondary,
                     )
                 }
             }
 
-            // Proportional Drive vs Traffic Split Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(8.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(CockpitBorder),
+                    .background(palette.border),
             ) {
                 Box(
                     modifier = Modifier
                         .weight(driveFraction)
                         .fillMaxHeight()
-                        .background(TelemetryEmerald),
+                        .background(palette.emerald),
                 )
                 Box(
                     modifier = Modifier
                         .weight((1f - driveFraction).coerceAtLeast(0.05f))
                         .fillMaxHeight()
-                        .background(TrafficAmber),
+                        .background(palette.amber),
                 )
             }
         }
@@ -580,10 +852,11 @@ fun TelemetryMetricTile(
     accent: Color,
     modifier: Modifier = Modifier,
 ) {
+    val palette = CockpitTheme.palette
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = CockpitCard,
-        modifier = modifier.border(1.dp, CockpitBorder, RoundedCornerShape(18.dp)),
+        color = palette.card,
+        modifier = modifier.border(1.dp, palette.border, RoundedCornerShape(18.dp)),
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -597,30 +870,31 @@ fun TelemetryMetricTile(
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = palette.textPrimary,
             )
             Text(
                 text = subValue,
                 style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondaryDark,
+                color = palette.textSecondary,
             )
         }
     }
 }
 
 @Composable
-private fun SmallTabPill(
+internal fun SmallTabPill(
     text: String,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val palette = CockpitTheme.palette
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(if (selected) TelemetryCyan.copy(alpha = 0.2f) else Color.Transparent)
+            .background(if (selected) palette.primaryAccent.copy(alpha = 0.16f) else Color.Transparent)
             .border(
                 width = 1.dp,
-                color = if (selected) TelemetryCyan else CockpitBorder,
+                color = if (selected) palette.primaryAccent else palette.border,
                 shape = RoundedCornerShape(50),
             )
             .clickable(onClick = onClick)
@@ -629,20 +903,21 @@ private fun SmallTabPill(
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,
-            color = if (selected) TelemetryCyan else TextSecondaryDark,
+            color = if (selected) palette.primaryAccent else palette.textSecondary,
         )
     }
 }
 
 @Composable
-private fun StatusBannerCard(
+internal fun StatusBannerCard(
     accent: Color,
     title: String,
     subtitle: String,
 ) {
+    val palette = CockpitTheme.palette
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = accent.copy(alpha = 0.12f),
+        color = accent.copy(alpha = 0.10f),
         modifier = Modifier
             .fillMaxWidth()
             .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp)),
@@ -657,7 +932,7 @@ private fun StatusBannerCard(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = palette.textPrimary,
             )
         }
     }
@@ -669,12 +944,15 @@ private fun CompletedDriveBanner(
     onInspect: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val palette = CockpitTheme.palette
+    val strings = appStrings()
+
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = TelemetryEmerald.copy(alpha = 0.14f),
+        color = palette.emerald.copy(alpha = 0.12f),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, TelemetryEmerald.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+            .border(1.dp, palette.emerald.copy(alpha = 0.48f), RoundedCornerShape(16.dp))
             .clickable(onClick = onInspect),
     ) {
         Row(
@@ -684,18 +962,18 @@ private fun CompletedDriveBanner(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "TRIP LOGGED • ${trip.title}",
+                    text = "${strings.tripLoggedPrefix} • ${trip.title}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = TelemetryEmerald,
+                    color = palette.emerald,
                 )
                 Text(
-                    text = "${DriveFormatters.formatDistanceKm(trip.distanceKm)} km • Drive ${DriveFormatters.formatDurationCompact(trip.activeDriveDurationMs)} • Traffic ${DriveFormatters.formatDurationCompact(trip.trafficStoppedDurationMs)}",
+                    text = "${DriveFormatters.formatDistanceKm(trip.distanceKm)} km • ${DriveFormatters.formatDurationCompact(trip.activeDriveDurationMs)} • Eco ${trip.ecoScore}",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = palette.textPrimary,
                 )
             }
             TextButton(onClick = onDismiss) {
-                Text("Dismiss", color = TextSecondaryDark)
+                Text(strings.dismiss, color = palette.textSecondary)
             }
         }
     }
@@ -707,24 +985,28 @@ private fun FinishDriveDialog(
     onDismiss: () -> Unit,
     onConfirmSave: (title: String?, category: TripCategory) -> Unit,
 ) {
+    val palette = CockpitTheme.palette
+    val strings = appStrings()
+
     var title by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf(TripCategory.COMMUTE) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Save Drive to Captain's Log") },
+        containerColor = palette.card,
+        title = { Text(strings.saveDriveDialogTitle, color = palette.textPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "${DriveFormatters.formatDistanceKm(snapshot.distanceKm)} km • Drive ${DriveFormatters.formatDurationCompact(snapshot.activeDriveDurationMs)} • Traffic ${DriveFormatters.formatDurationCompact(snapshot.trafficStoppedDurationMs)}",
+                    text = "${DriveFormatters.formatDistanceKm(snapshot.distanceKm)} km • ${DriveFormatters.formatDurationCompact(snapshot.activeDriveDurationMs)} • Eco ${snapshot.hypermiling.ecoScore}",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondaryDark,
+                    color = palette.textSecondary,
                 )
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Trip title (optional)") },
-                    placeholder = { Text("e.g. Morning Commute") },
+                    label = { Text(strings.tripTitleHint) },
+                    placeholder = { Text(strings.tripTitlePlaceholder) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -738,7 +1020,7 @@ private fun FinishDriveDialog(
                         FilterChip(
                             selected = category == cat,
                             onClick = { category = cat },
-                            label = { Text(cat.label) },
+                            label = { Text(strings.categoryLabel(cat)) },
                         )
                     }
                 }
@@ -746,29 +1028,27 @@ private fun FinishDriveDialog(
         },
         confirmButton = {
             Button(onClick = { onConfirmSave(title.takeIf { it.isNotBlank() }, category) }) {
-                Text("Save Trip")
+                Text(strings.btnSaveTrip)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Keep Driving")
+                Text(strings.btnKeepDriving)
             }
         },
     )
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF090E17)
+@Preview(showBackground = true)
 @Composable
-fun CockpitScreenActivePreview() {
+fun CockpitScreenLightPreview() {
     val sampleTrip = SampleTripsFactory.createSampleTrips().first()
-    CaptainsLogTheme {
+    CaptainsLogTheme(themeMode = ThemeMode.LIGHT) {
         CockpitScreen(
             snapshot = LiveDriveSnapshot(
                 status = DriveStatus.MOVING,
                 isSimulation = true,
-                currentSpeedKmh = 76.4,
-                headingDegrees = 48f,
-                gpsAccuracyMeters = 4f,
+                currentSpeedKmh = 72.0,
                 distanceKm = sampleTrip.distanceKm,
                 activeDriveDurationMs = sampleTrip.activeDriveDurationMs,
                 trafficStoppedDurationMs = sampleTrip.trafficStoppedDurationMs,
@@ -777,12 +1057,10 @@ fun CockpitScreenActivePreview() {
                 maxSpeedKmh = sampleTrip.maxSpeedKmh,
                 minMovingSpeedKmh = sampleTrip.minMovingSpeedKmh,
                 trafficStopCount = sampleTrip.trafficStopCount,
-                smoothnessScore = sampleTrip.smoothnessScore,
-                estimatedFuelLiters = sampleTrip.estimatedFuelLiters,
-                trafficIdleFuelLiters = sampleTrip.trafficIdleFuelLiters,
                 routePoints = sampleTrip.routePoints,
             ),
-            settings = DriveSettings(),
+            gForce = GForceSnapshot(lateralG = 0.24, longitudinalG = -0.18, combinedG = 0.30, maxCombinedG = 0.62),
+            settings = DriveSettings(themeMode = ThemeMode.LIGHT),
             lastCompletedTrip = null,
             permissionDeniedNotice = false,
             onStartGpsDrive = {},

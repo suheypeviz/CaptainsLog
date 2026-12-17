@@ -1,10 +1,13 @@
 package com.captainslog.drivetracker.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import com.captainslog.drivetracker.model.ThemeMode
 
 private val CockpitDarkColorScheme = darkColorScheme(
     primary = TelemetryCyan,
@@ -21,8 +24,6 @@ private val CockpitDarkColorScheme = darkColorScheme(
     onTertiaryContainer = Color(0xFFFEF3C7),
     error = AlertCrimson,
     onError = Color.White,
-    errorContainer = Color(0xFF4C0519),
-    onErrorContainer = Color(0xFFFFE4E6),
     background = ObsidianBg,
     onBackground = TextPrimaryDark,
     surface = CockpitSurface,
@@ -38,38 +39,63 @@ private val CockpitDarkColorScheme = darkColorScheme(
     outlineVariant = Color(0xFF1E2D44),
 )
 
-private val DaylightColorScheme = lightColorScheme(
-    primary = TelemetryBlueLight,
-    onPrimary = Color.White,
+private val PureWhiteLightColorScheme = lightColorScheme(
+    primary = DaylightCyan,
+    onPrimary = PureWhite,
     primaryContainer = Color(0xFFE0F2FE),
-    onPrimaryContainer = Color(0xFF0C4A6E),
-    secondary = Color(0xFF059669),
-    onSecondary = Color.White,
+    onPrimaryContainer = Color(0xFF075985),
+    secondary = DaylightEmerald,
+    onSecondary = PureWhite,
     secondaryContainer = Color(0xFFD1FAE5),
-    onSecondaryContainer = Color(0xFF064E3B),
-    tertiary = Color(0xFFD97706),
-    onTertiary = Color.White,
+    onSecondaryContainer = Color(0xFF065F46),
+    tertiary = DaylightAmber,
+    onTertiary = PureWhite,
     tertiaryContainer = Color(0xFFFEF3C7),
-    onTertiaryContainer = Color(0xFF78350F),
-    error = Color(0xFFE11D48),
-    background = DaylightBg,
+    onTertiaryContainer = Color(0xFF92400E),
+    error = DaylightCrimson,
+    onError = PureWhite,
+    background = PureWhite,
     onBackground = DaylightTextPrimary,
-    surface = DaylightSurface,
+    surface = PureWhite,
     onSurface = DaylightTextPrimary,
-    surfaceVariant = DaylightCard,
+    surfaceVariant = PorcelainWhite,
     onSurfaceVariant = DaylightTextSecondary,
-    outline = Color(0xFFCBD5E1),
+    surfaceContainerLowest = PureWhite,
+    surfaceContainerLow = PureWhite,
+    surfaceContainer = PureWhite,
+    surfaceContainerHigh = PorcelainWhite,
+    surfaceContainerHighest = Color(0xFFF1F5F9),
+    outline = LightBorder,
+    outlineVariant = LightGridLine,
 )
 
 @Composable
+fun resolveIsDarkTheme(themeMode: ThemeMode): Boolean = when (themeMode) {
+    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    ThemeMode.DARK -> true
+    ThemeMode.LIGHT -> false
+}
+
+@Composable
 fun CaptainsLogTheme(
-    darkTheme: Boolean = true,
+    themeMode: ThemeMode = ThemeMode.DARK,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = if (darkTheme) CockpitDarkColorScheme else DaylightColorScheme
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content,
-    )
+    val useDark = resolveIsDarkTheme(themeMode)
+    val colorScheme = if (useDark) CockpitDarkColorScheme else PureWhiteLightColorScheme
+    val palette = if (useDark) DarkCockpitPalette else LightWhiteCockpitPalette
+
+    CompositionLocalProvider(LocalCockpitPalette provides palette) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            content = content,
+        )
+    }
+}
+
+object CockpitTheme {
+    val palette: CockpitPalette
+        @Composable
+        get() = LocalCockpitPalette.current
 }

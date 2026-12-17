@@ -37,15 +37,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.captainslog.drivetracker.model.DriveStatus
+import com.captainslog.drivetracker.model.GForceSnapshot
 import com.captainslog.drivetracker.model.RoutePoint
-import com.captainslog.drivetracker.ui.theme.AlertCrimson
-import com.captainslog.drivetracker.ui.theme.CockpitBorder
-import com.captainslog.drivetracker.ui.theme.CockpitCard
-import com.captainslog.drivetracker.ui.theme.ObsidianBg
-import com.captainslog.drivetracker.ui.theme.TelemetryCyan
-import com.captainslog.drivetracker.ui.theme.TelemetryEmerald
-import com.captainslog.drivetracker.ui.theme.TextSecondaryDark
-import com.captainslog.drivetracker.ui.theme.TrafficAmber
+import com.captainslog.drivetracker.model.StartFinishGate
+import com.captainslog.drivetracker.ui.i18n.appStrings
+import com.captainslog.drivetracker.ui.theme.CockpitTheme
 import com.captainslog.drivetracker.ui.util.DriveFormatters
 import kotlin.math.cos
 import kotlin.math.max
@@ -61,22 +57,23 @@ fun SpeedometerGauge(
     modifier: Modifier = Modifier,
     maxDialKmh: Float = 180f,
 ) {
+    val palette = CockpitTheme.palette
     val animatedSpeed by animateFloatAsState(
         targetValue = speedKmh.toFloat().coerceIn(0f, maxDialKmh),
-        animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
         label = "speedometer_sweep",
     )
 
     val activeColor = when {
-        isOverspeed -> AlertCrimson
-        status == DriveStatus.IN_TRAFFIC -> TrafficAmber
-        status == DriveStatus.PAUSED -> TextSecondaryDark
-        status == DriveStatus.MOVING -> TelemetryCyan
-        else -> TelemetryCyan.copy(alpha = 0.55f)
+        isOverspeed -> palette.crimson
+        status == DriveStatus.IN_TRAFFIC -> palette.amber
+        status == DriveStatus.PAUSED -> palette.textSecondary
+        status == DriveStatus.MOVING -> palette.primaryAccent
+        else -> palette.primaryAccent.copy(alpha = 0.72f)
     }
 
     Box(
-        modifier = modifier.size(252.dp),
+        modifier = modifier.size(246.dp),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -91,20 +88,18 @@ fun SpeedometerGauge(
             val startAngle = 150f
             val totalSweep = 240f
 
-            // Subtle outer glow
             drawArc(
-                color = activeColor.copy(alpha = 0.10f),
+                color = activeColor.copy(alpha = if (palette.isDark) 0.12f else 0.08f),
                 startAngle = startAngle,
                 sweepAngle = totalSweep,
                 useCenter = false,
                 topLeft = topLeft,
                 size = arcSize,
-                style = Stroke(width = strokePx * 1.85f, cap = StrokeCap.Round),
+                style = Stroke(width = strokePx * 1.8f, cap = StrokeCap.Round),
             )
 
-            // Track background arc
             drawArc(
-                color = CockpitBorder.copy(alpha = 0.65f),
+                color = palette.border,
                 startAngle = startAngle,
                 sweepAngle = totalSweep,
                 useCenter = false,
@@ -113,7 +108,6 @@ fun SpeedometerGauge(
                 style = Stroke(width = strokePx, cap = StrokeCap.Round),
             )
 
-            // Perimeter tick marks every 20 km/h
             val center = Offset(size.width / 2f, size.height / 2f)
             val outerTickR = arcDiameter / 2f - strokePx * 0.85f
             val innerTickR = outerTickR - 7.dp.toPx()
@@ -131,7 +125,7 @@ fun SpeedometerGauge(
                     y = center.y + (outerTickR * sin(rad)).toFloat(),
                 )
                 drawLine(
-                    color = TextSecondaryDark.copy(alpha = if (i % 3 == 0) 0.7f else 0.35f),
+                    color = palette.textSecondary.copy(alpha = if (i % 3 == 0) 0.7f else 0.35f),
                     start = p1,
                     end = p2,
                     strokeWidth = if (i % 3 == 0) 2.2.dp.toPx() else 1.2.dp.toPx(),
@@ -139,13 +133,12 @@ fun SpeedometerGauge(
                 )
             }
 
-            // Speed-limit marker notch on the dial
             val limitFrac = (speedLimitKmh.toFloat() / maxDialKmh).coerceIn(0f, 1f)
             val limitRad = Math.toRadians((startAngle + totalSweep * limitFrac).toDouble())
             val notchInner = arcDiameter / 2f - strokePx * 0.65f
             val notchOuter = arcDiameter / 2f + strokePx * 0.65f
             drawLine(
-                color = AlertCrimson.copy(alpha = 0.85f),
+                color = palette.crimson.copy(alpha = 0.88f),
                 start = Offset(
                     center.x + (notchInner * cos(limitRad)).toFloat(),
                     center.y + (notchInner * sin(limitRad)).toFloat(),
@@ -158,12 +151,11 @@ fun SpeedometerGauge(
                 cap = StrokeCap.Round,
             )
 
-            // Active sweep arc
             val progress = (animatedSpeed / maxDialKmh).coerceIn(0f, 1f)
             if (progress > 0.004f) {
                 drawArc(
                     brush = Brush.sweepGradient(
-                        colors = listOf(TelemetryEmerald, activeColor, activeColor),
+                        colors = listOf(palette.emerald, activeColor, activeColor),
                         center = center,
                     ),
                     startAngle = startAngle,
@@ -183,18 +175,18 @@ fun SpeedometerGauge(
             Text(
                 text = DriveFormatters.formatSpeedWhole(speedKmh),
                 style = MaterialTheme.typography.displayLarge,
-                color = if (isOverspeed) AlertCrimson else MaterialTheme.colorScheme.onBackground,
+                color = if (isOverspeed) palette.crimson else palette.textPrimary,
             )
             Text(
                 text = "KM/H",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = palette.textSecondary,
             )
             Spacer(modifier = Modifier.height(10.dp))
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(activeColor.copy(alpha = 0.14f))
+                    .background(activeColor.copy(alpha = 0.12f))
                     .border(1.dp, activeColor.copy(alpha = 0.45f), RoundedCornerShape(50))
                     .padding(horizontal = 14.dp, vertical = 5.dp),
             ) {
@@ -210,28 +202,164 @@ fun SpeedometerGauge(
 }
 
 @Composable
+fun GMeterBullseyeCanvas(
+    gForce: GForceSnapshot,
+    modifier: Modifier = Modifier,
+    maxScaleG: Float = 1.25f,
+) {
+    val palette = CockpitTheme.palette
+    val strings = appStrings()
+
+    val animLat by animateFloatAsState(
+        targetValue = gForce.lateralG.toFloat().coerceIn(-maxScaleG, maxScaleG),
+        animationSpec = tween(durationMillis = 120),
+        label = "g_lat",
+    )
+    val animLon by animateFloatAsState(
+        targetValue = gForce.longitudinalG.toFloat().coerceIn(-maxScaleG, maxScaleG),
+        animationSpec = tween(durationMillis = 120),
+        label = "g_lon",
+    )
+
+    Box(
+        modifier = modifier
+            .size(216.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(palette.chartCanvas)
+            .border(1.dp, palette.border, RoundedCornerShape(20.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val maxRadius = (size.minDimension / 2f) - 22.dp.toPx()
+
+            // Bullseye rings at 0.3G, 0.6G, 0.9G, 1.2G
+            val rings = listOf(0.3f, 0.6f, 0.9f, 1.2f)
+            rings.forEachIndexed { idx, gRing ->
+                val r = maxRadius * (gRing / maxScaleG)
+                drawCircle(
+                    color = if (idx == 2) palette.amber.copy(alpha = 0.45f) else palette.border,
+                    radius = r,
+                    center = center,
+                    style = Stroke(width = if (idx == 2) 1.6.dp.toPx() else 1.dp.toPx()),
+                )
+            }
+
+            // Crosshairs
+            drawLine(
+                color = palette.border,
+                start = Offset(center.x - maxRadius, center.y),
+                end = Offset(center.x + maxRadius, center.y),
+                strokeWidth = 1.dp.toPx(),
+            )
+            drawLine(
+                color = palette.border,
+                start = Offset(center.x, center.y - maxRadius),
+                end = Offset(center.x, center.y + maxRadius),
+                strokeWidth = 1.dp.toPx(),
+            )
+
+            fun mapG(lat: Float, lon: Float): Offset {
+                val x = center.x + (lat / maxScaleG).coerceIn(-1f, 1f) * maxRadius
+                // Braking (-lon) pitches nose forward (up), Acceleration (+lon) squats rear (down)
+                val y = center.y + (lon / maxScaleG).coerceIn(-1f, 1f) * maxRadius
+                return Offset(x, y)
+            }
+
+            // Fading comet trail of recent G-loading
+            val trail = gForce.trail
+            for (i in 1 until trail.size) {
+                val alpha = (i.toFloat() / trail.size.toFloat()) * 0.55f
+                drawLine(
+                    color = palette.primaryAccent.copy(alpha = alpha),
+                    start = mapG(trail[i - 1].lateralG, trail[i - 1].longitudinalG),
+                    end = mapG(trail[i].lateralG, trail[i].longitudinalG),
+                    strokeWidth = 2.5.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+            }
+
+            // Active G puck
+            val puckPos = mapG(animLat, animLon)
+            val puckColor = when {
+                gForce.combinedG >= 0.85 -> palette.crimson
+                gForce.combinedG >= 0.45 -> palette.amber
+                else -> palette.primaryAccent
+            }
+            drawCircle(
+                color = puckColor.copy(alpha = 0.25f),
+                radius = 13.dp.toPx(),
+                center = puckPos,
+            )
+            drawCircle(
+                color = puckColor,
+                radius = 6.5.dp.toPx(),
+                center = puckPos,
+            )
+        }
+
+        // Axis labels
+        Text(
+            text = strings.gBrake,
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.textSecondary,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 5.dp),
+        )
+        Text(
+            text = strings.gAccel,
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.textSecondary,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 5.dp),
+        )
+        Text(
+            text = strings.gLeft,
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.textSecondary,
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 7.dp),
+        )
+        Text(
+            text = strings.gRight,
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.textSecondary,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 7.dp),
+        )
+    }
+}
+
+@Composable
 fun RoutePathCanvas(
     points: List<RoutePoint>,
     modifier: Modifier = Modifier,
-    emptyMessage: String = "Route map appears once GPS fixes arrive",
+    startFinishGate: StartFinishGate? = null,
+    emptyMessage: String = "",
 ) {
+    val palette = CockpitTheme.palette
+    val strings = appStrings()
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(176.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(ObsidianBg)
-            .border(1.dp, CockpitBorder, RoundedCornerShape(16.dp)),
+            .background(palette.chartCanvas)
+            .border(1.dp, palette.border, RoundedCornerShape(16.dp)),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            // Subtle telemetry radar grid
             val cols = 6
             val rows = 4
             for (c in 1 until cols) {
                 val x = size.width * (c / cols.toFloat())
                 drawLine(
-                    color = CockpitBorder.copy(alpha = 0.32f),
+                    color = palette.gridLine,
                     start = Offset(x, 0f),
                     end = Offset(x, size.height),
                     strokeWidth = 1f,
@@ -240,7 +368,7 @@ fun RoutePathCanvas(
             for (r in 1 until rows) {
                 val y = size.height * (r / rows.toFloat())
                 drawLine(
-                    color = CockpitBorder.copy(alpha = 0.32f),
+                    color = palette.gridLine,
                     start = Offset(0f, y),
                     end = Offset(size.width, y),
                     strokeWidth = 1f,
@@ -269,24 +397,24 @@ fun RoutePathCanvas(
             val offsetX = pad + (availW - drawnW) / 2f
             val offsetY = pad + (availH - drawnH) / 2f
 
-            fun mapPoint(pt: RoutePoint): Offset {
-                val nx = (((pt.longitude - minLon) * lonScale) * scale).toFloat()
-                val ny = ((maxLat - pt.latitude) * scale).toFloat()
+            fun mapLatLon(lat: Double, lon: Double): Offset {
+                val nx = (((lon - minLon) * lonScale) * scale).toFloat()
+                val ny = ((maxLat - lat) * scale).toFloat()
                 return Offset(offsetX + nx, offsetY + ny)
             }
 
-            val mapped = points.map(::mapPoint)
+            val mapped = points.map { mapLatLon(it.latitude, it.longitude) }
 
-            // Draw route segments colored by traffic / cruising / overspeed state
             val lineStroke = 3.6.dp.toPx()
             for (i in 0 until mapped.lastIndex) {
                 val p1 = mapped[i]
                 val p2 = mapped[i + 1]
                 val targetPt = points[i + 1]
                 val segColor = when {
-                    targetPt.isOverspeed -> AlertCrimson
-                    targetPt.isTrafficStop || targetPt.speedKmh < 12.0 -> TrafficAmber
-                    else -> TelemetryCyan
+                    targetPt.isOverspeed -> palette.crimson
+                    targetPt.isTrafficStop || targetPt.speedKmh < 12.0 -> palette.amber
+                    targetPt.isCoasting -> palette.emerald
+                    else -> palette.primaryAccent
                 }
                 drawLine(
                     color = segColor,
@@ -297,7 +425,22 @@ fun RoutePathCanvas(
                 )
             }
 
-            // Highlight distinct stopped clusters with amber rings
+            // Start/Finish gate line if set
+            if (startFinishGate != null) {
+                val gateCenter = mapLatLon(startFinishGate.latitude, startFinishGate.longitude)
+                val rad = Math.toRadians(startFinishGate.headingDegrees.toDouble())
+                val perpX = cos(rad).toFloat()
+                val perpY = sin(rad).toFloat()
+                val halfLen = 11.dp.toPx()
+                drawLine(
+                    color = palette.purple,
+                    start = Offset(gateCenter.x - perpX * halfLen, gateCenter.y - perpY * halfLen),
+                    end = Offset(gateCenter.x + perpX * halfLen, gateCenter.y + perpY * halfLen),
+                    strokeWidth = 4.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+            }
+
             var lastStopDrawn: Offset? = null
             points.forEachIndexed { index, pt ->
                 if (pt.isTrafficStop && index > 0 && index < points.lastIndex) {
@@ -308,12 +451,12 @@ fun RoutePathCanvas(
                     if (farEnough) {
                         lastStopDrawn = pos
                         drawCircle(
-                            color = TrafficAmber.copy(alpha = 0.28f),
+                            color = palette.amber.copy(alpha = 0.25f),
                             radius = 7.dp.toPx(),
                             center = pos,
                         )
                         drawCircle(
-                            color = TrafficAmber,
+                            color = palette.amber,
                             radius = 3.2.dp.toPx(),
                             center = pos,
                         )
@@ -321,26 +464,24 @@ fun RoutePathCanvas(
                 }
             }
 
-            // Start marker (emerald) and End/Current marker (glowing cyan)
             val first = mapped.first()
             val last = mapped.last()
-            drawCircle(color = TelemetryEmerald, radius = 5.5.dp.toPx(), center = first)
-            drawCircle(color = ObsidianBg, radius = 2.2.dp.toPx(), center = first)
+            drawCircle(color = palette.emerald, radius = 5.5.dp.toPx(), center = first)
+            drawCircle(color = palette.chartCanvas, radius = 2.2.dp.toPx(), center = first)
 
             drawCircle(
-                color = TelemetryCyan.copy(alpha = 0.30f),
+                color = palette.primaryAccent.copy(alpha = 0.26f),
                 radius = 10.dp.toPx(),
                 center = last,
             )
-            drawCircle(color = Color.White, radius = 5.dp.toPx(), center = last)
-            drawCircle(color = TelemetryCyan, radius = 3.2.dp.toPx(), center = last)
+            drawCircle(color = palette.primaryAccent, radius = 4.5.dp.toPx(), center = last)
         }
 
         if (points.size < 2) {
             Text(
                 text = emptyMessage,
                 style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondaryDark,
+                color = palette.textSecondary,
                 modifier = Modifier.padding(horizontal = 24.dp),
             )
         } else {
@@ -349,14 +490,16 @@ fun RoutePathCanvas(
                     .align(Alignment.BottomStart)
                     .padding(10.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(CockpitCard.copy(alpha = 0.86f))
+                    .background(palette.card.copy(alpha = 0.90f))
+                    .border(1.dp, palette.border, RoundedCornerShape(8.dp))
                     .padding(horizontal = 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LegendDot(color = TelemetryCyan, label = "Cruise")
-                LegendDot(color = TrafficAmber, label = "Traffic")
-                LegendDot(color = AlertCrimson, label = "Limit+")
+                LegendDot(color = palette.primaryAccent, label = strings.legendCruise)
+                LegendDot(color = palette.emerald, label = strings.legendCoast)
+                LegendDot(color = palette.amber, label = strings.legendTraffic)
+                LegendDot(color = palette.crimson, label = strings.legendLimitPlus)
             }
         }
     }
@@ -368,20 +511,23 @@ fun SpeedTimelineChart(
     speedLimitKmh: Double,
     modifier: Modifier = Modifier,
 ) {
+    val palette = CockpitTheme.palette
+    val strings = appStrings()
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(148.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(ObsidianBg)
-            .border(1.dp, CockpitBorder, RoundedCornerShape(16.dp)),
+            .background(palette.chartCanvas)
+            .border(1.dp, palette.border, RoundedCornerShape(16.dp)),
         contentAlignment = Alignment.Center,
     ) {
         if (points.size < 2) {
             Text(
-                text = "Speed profile graph populates during drive",
+                text = strings.speedGraphEmpty,
                 style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondaryDark,
+                color = palette.textSecondary,
             )
             return@Box
         }
@@ -398,19 +544,18 @@ fun SpeedTimelineChart(
             for (r in 0..3) {
                 val y = padTop + chartH * (r / 3f)
                 drawLine(
-                    color = CockpitBorder.copy(alpha = 0.35f),
+                    color = palette.gridLine,
                     start = Offset(padX, y),
                     end = Offset(padX + chartW, y),
                     strokeWidth = 1f,
                 )
             }
 
-            // Speed limit dashed line
             if (speedLimitKmh <= peakKmh * 1.05) {
                 val limitY = (padTop + chartH * (1.0 - (speedLimitKmh / peakKmh))).toFloat()
                     .coerceIn(padTop, padTop + chartH)
                 drawLine(
-                    color = AlertCrimson.copy(alpha = 0.65f),
+                    color = palette.crimson.copy(alpha = 0.65f),
                     start = Offset(padX, limitY),
                     end = Offset(padX + chartW, limitY),
                     strokeWidth = 1.5.dp.toPx(),
@@ -446,10 +591,9 @@ fun SpeedTimelineChart(
                     fillPath.close()
                 }
 
-                // Amber baseline marker where vehicle was stopped in traffic
                 if (pt.isTrafficStop) {
                     drawCircle(
-                        color = TrafficAmber,
+                        color = palette.amber,
                         radius = 2.6.dp.toPx(),
                         center = Offset(x, padTop + chartH),
                     )
@@ -460,8 +604,8 @@ fun SpeedTimelineChart(
                 path = fillPath,
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        TelemetryCyan.copy(alpha = 0.34f),
-                        TelemetryCyan.copy(alpha = 0.02f),
+                        palette.primaryAccent.copy(alpha = if (palette.isDark) 0.34f else 0.18f),
+                        palette.primaryAccent.copy(alpha = 0.01f),
                     ),
                     startY = padTop,
                     endY = padTop + chartH,
@@ -469,7 +613,7 @@ fun SpeedTimelineChart(
             )
             drawPath(
                 path = linePath,
-                color = TelemetryCyan,
+                color = palette.primaryAccent,
                 style = Stroke(
                     width = 2.6.dp.toPx(),
                     cap = StrokeCap.Round,
@@ -479,9 +623,9 @@ fun SpeedTimelineChart(
         }
 
         Text(
-            text = "Peak ${DriveFormatters.formatSpeedWhole(points.maxOf { it.speedKmh })} km/h",
+            text = "${DriveFormatters.formatSpeedWhole(points.maxOf { it.speedKmh })} km/h",
             style = MaterialTheme.typography.labelSmall,
-            color = TelemetryCyan,
+            color = palette.primaryAccent,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -491,6 +635,7 @@ fun SpeedTimelineChart(
 
 @Composable
 private fun LegendDot(color: Color, label: String) {
+    val palette = CockpitTheme.palette
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -504,7 +649,7 @@ private fun LegendDot(color: Color, label: String) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = palette.textSecondary,
         )
     }
 }

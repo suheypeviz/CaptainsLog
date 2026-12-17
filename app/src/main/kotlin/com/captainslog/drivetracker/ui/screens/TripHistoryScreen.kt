@@ -51,20 +51,17 @@ import androidx.compose.ui.unit.dp
 import com.captainslog.drivetracker.data.SampleTripsFactory
 import com.captainslog.drivetracker.model.DriveEventType
 import com.captainslog.drivetracker.model.DriveSettings
+import com.captainslog.drivetracker.model.ThemeMode
 import com.captainslog.drivetracker.model.TripCategory
 import com.captainslog.drivetracker.model.TripRecord
 import com.captainslog.drivetracker.ui.components.CockpitIcons
 import com.captainslog.drivetracker.ui.components.RoutePathCanvas
 import com.captainslog.drivetracker.ui.components.SpeedTimelineChart
-import com.captainslog.drivetracker.ui.theme.AlertCrimson
+import com.captainslog.drivetracker.ui.i18n.appStrings
 import com.captainslog.drivetracker.ui.theme.CaptainsLogTheme
-import com.captainslog.drivetracker.ui.theme.CockpitBorder
-import com.captainslog.drivetracker.ui.theme.CockpitCard
-import com.captainslog.drivetracker.ui.theme.TelemetryCyan
-import com.captainslog.drivetracker.ui.theme.TelemetryEmerald
-import com.captainslog.drivetracker.ui.theme.TextSecondaryDark
-import com.captainslog.drivetracker.ui.theme.TrafficAmber
+import com.captainslog.drivetracker.ui.theme.CockpitTheme
 import com.captainslog.drivetracker.ui.util.DriveFormatters
+import java.util.Locale
 
 @Composable
 fun TripHistoryScreen(
@@ -76,6 +73,9 @@ fun TripHistoryScreen(
     onStartSimulatedDrive: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = CockpitTheme.palette
+    val strings = appStrings()
+
     val filteredTrips = if (selectedCategory == null) {
         trips
     } else {
@@ -83,16 +83,18 @@ fun TripHistoryScreen(
     }
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .background(palette.background),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "CAPTAIN'S LOGBOOK",
+                    text = strings.logbookTag,
                     style = MaterialTheme.typography.labelSmall,
-                    color = TelemetryCyan,
+                    color = palette.primaryAccent,
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -100,14 +102,19 @@ fun TripHistoryScreen(
                     verticalAlignment = Alignment.Bottom,
                 ) {
                     Text(
-                        text = "Recorded Drives",
+                        text = strings.logbookTitle,
                         style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
+                        color = palette.textPrimary,
                     )
                     Text(
-                        text = "${filteredTrips.size} trips • ${DriveFormatters.formatDistanceKm(filteredTrips.sumOf { it.distanceKm })} km",
+                        text = String.format(
+                            Locale.US,
+                            strings.tripsCountFormat,
+                            filteredTrips.size,
+                            DriveFormatters.formatDistanceKm(filteredTrips.sumOf { it.distanceKm }),
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondaryDark,
+                        color = palette.textSecondary,
                     )
                 }
 
@@ -120,7 +127,7 @@ fun TripHistoryScreen(
                     FilterChip(
                         selected = selectedCategory == null,
                         onClick = { onSelectCategory(null) },
-                        label = { Text("All") },
+                        label = { Text(strings.filterAll) },
                     )
                     TripCategory.entries.forEach { cat ->
                         FilterChip(
@@ -128,7 +135,7 @@ fun TripHistoryScreen(
                             onClick = {
                                 onSelectCategory(if (selectedCategory == cat) null else cat)
                             },
-                            label = { Text(cat.label) },
+                            label = { Text(strings.categoryLabel(cat)) },
                         )
                     }
                 }
@@ -160,12 +167,15 @@ private fun EmptyTripHistoryCard(
     onSeedSampleTrips: () -> Unit,
     onStartSimulatedDrive: () -> Unit,
 ) {
+    val palette = CockpitTheme.palette
+    val strings = appStrings()
+
     Surface(
         shape = RoundedCornerShape(22.dp),
-        color = CockpitCard,
+        color = palette.card,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, CockpitBorder, RoundedCornerShape(22.dp)),
+            .border(1.dp, palette.border, RoundedCornerShape(22.dp)),
     ) {
         Column(
             modifier = Modifier.padding(22.dp),
@@ -175,21 +185,18 @@ private fun EmptyTripHistoryCard(
             Icon(
                 imageVector = CockpitIcons.RouteLog,
                 contentDescription = null,
-                tint = TelemetryCyan,
+                tint = palette.primaryAccent,
                 modifier = Modifier.size(36.dp),
             )
             Text(
-                text = if (hasAnyTrips) "No drives in this category" else "Your logbook is ready",
+                text = if (hasAnyTrips) strings.emptyCategoryTitle else strings.emptyLogbookTitle,
                 style = MaterialTheme.typography.titleLarge,
+                color = palette.textPrimary,
             )
             Text(
-                text = if (hasAnyTrips) {
-                    "Switch category filters above to view your other logged trips."
-                } else {
-                    "Record a real GPS drive, run a live simulated drive, or load sample drives to explore route maps, traffic ratios, and GPX/CSV exports."
-                },
+                text = strings.emptyLogbookBody,
                 style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondaryDark,
+                color = palette.textSecondary,
             )
             if (!hasAnyTrips) {
                 Spacer(modifier = Modifier.height(4.dp))
@@ -197,14 +204,14 @@ private fun EmptyTripHistoryCard(
                     Button(
                         onClick = onSeedSampleTrips,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = TelemetryCyan,
-                            contentColor = Color(0xFF03232C),
+                            containerColor = palette.primaryAccent,
+                            contentColor = palette.onPrimaryAccent,
                         ),
                     ) {
-                        Text("Load Sample Drives", fontWeight = FontWeight.Bold)
+                        Text(strings.btnLoadSamples, fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(onClick = onStartSimulatedDrive) {
-                        Text("Simulate Live")
+                        Text(strings.btnSimulate, color = palette.textPrimary)
                     }
                 }
             }
@@ -218,12 +225,16 @@ fun TripSummaryCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = CockpitTheme.palette
+    val strings = appStrings()
+    val catColor = if (trip.category == TripCategory.TRACK_DAY) palette.purple else palette.primaryAccent
+
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = CockpitCard,
+        color = palette.card,
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, CockpitBorder, RoundedCornerShape(20.dp))
+            .border(1.dp, palette.border, RoundedCornerShape(20.dp))
             .clickable(onClick = onClick),
     ) {
         Column(
@@ -243,26 +254,39 @@ fun TripSummaryCard(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(TelemetryCyan.copy(alpha = 0.16f))
+                                .background(catColor.copy(alpha = 0.14f))
                                 .padding(horizontal = 8.dp, vertical = 3.dp),
                         ) {
                             Text(
-                                text = trip.category.label.uppercase(),
+                                text = strings.categoryLabel(trip.category).uppercase(Locale.getDefault()),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = TelemetryCyan,
+                                color = catColor,
                             )
                         }
-                        if (trip.trafficSharePercent >= 25) {
+                        if (trip.completedLapsCount > 0) {
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(TrafficAmber.copy(alpha = 0.18f))
+                                    .background(palette.purple.copy(alpha = 0.14f))
                                     .padding(horizontal = 8.dp, vertical = 3.dp),
                             ) {
                                 Text(
-                                    text = "${trip.trafficSharePercent}% TRAFFIC",
+                                    text = "${trip.completedLapsCount} LAPS",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = TrafficAmber,
+                                    color = palette.purple,
+                                )
+                            }
+                        } else if (trip.trafficSharePercent >= 25) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(palette.amber.copy(alpha = 0.16f))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                            ) {
+                                Text(
+                                    text = "${trip.trafficSharePercent}% ${strings.legendTraffic.uppercase(Locale.getDefault())}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.amber,
                                 )
                             }
                         }
@@ -271,12 +295,12 @@ fun TripSummaryCard(
                     Text(
                         text = trip.title,
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = palette.textPrimary,
                     )
                     Text(
                         text = DriveFormatters.formatDateTime(trip.startTimeMs),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondaryDark,
+                        color = palette.textSecondary,
                     )
                 }
 
@@ -284,12 +308,12 @@ fun TripSummaryCard(
                     Text(
                         text = "${DriveFormatters.formatDistanceKm(trip.distanceKm)} km",
                         style = MaterialTheme.typography.headlineMedium,
-                        color = TelemetryCyan,
+                        color = catColor,
                     )
                     Text(
-                        text = "Smoothness ${trip.smoothnessScore}",
+                        text = "Smooth ${trip.smoothnessScore} • Eco ${trip.ecoScore}",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TelemetryEmerald,
+                        color = palette.emerald,
                     )
                 }
             }
@@ -299,24 +323,24 @@ fun TripSummaryCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 MiniStatColumn(
-                    label = "Drive Time",
+                    label = strings.actualDriveTime,
                     value = DriveFormatters.formatDurationCompact(trip.activeDriveDurationMs),
-                    color = TelemetryEmerald,
+                    color = palette.emerald,
                 )
                 MiniStatColumn(
-                    label = "In Traffic",
+                    label = strings.timeInTraffic,
                     value = "${DriveFormatters.formatDurationCompact(trip.trafficStoppedDurationMs)} (${trip.trafficStopCount})",
-                    color = TrafficAmber,
+                    color = palette.amber,
                 )
                 MiniStatColumn(
-                    label = "Avg (Move/All)",
-                    value = "${DriveFormatters.formatSpeedWhole(trip.movingAvgSpeedKmh)} / ${DriveFormatters.formatSpeedWhole(trip.overallAvgSpeedKmh)} km/h",
-                    color = MaterialTheme.colorScheme.onSurface,
+                    label = "Avg / Max",
+                    value = "${DriveFormatters.formatSpeedWhole(trip.movingAvgSpeedKmh)} / ${DriveFormatters.formatSpeedWhole(trip.maxSpeedKmh)} km/h",
+                    color = palette.textPrimary,
                 )
                 MiniStatColumn(
-                    label = "Max / Min",
-                    value = "${DriveFormatters.formatSpeedWhole(trip.maxSpeedKmh)} / ${trip.minMovingSpeedKmh?.let { DriveFormatters.formatSpeedWhole(it) } ?: "--"}",
-                    color = MaterialTheme.colorScheme.onSurface,
+                    label = "Peak G",
+                    value = DriveFormatters.formatG(trip.maxCombinedG),
+                    color = palette.purple,
                 )
             }
         }
@@ -329,11 +353,12 @@ private fun MiniStatColumn(
     value: String,
     color: Color,
 ) {
+    val palette = CockpitTheme.palette
     Column {
         Text(
-            text = label,
+            text = label.take(12),
             style = MaterialTheme.typography.labelSmall,
-            color = TextSecondaryDark,
+            color = palette.textSecondary,
         )
         Text(
             text = value,
@@ -355,13 +380,15 @@ fun TripDetailBottomSheet(
     onExportCsv: (TripRecord) -> Unit,
     onDeleteTrip: (TripRecord) -> Unit,
 ) {
+    val palette = CockpitTheme.palette
+    val strings = appStrings()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showEditDialog by rememberSaveable { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = palette.background,
     ) {
         Column(
             modifier = Modifier
@@ -377,39 +404,37 @@ fun TripDetailBottomSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${trip.category.label.uppercase()} • ${DriveFormatters.formatDateTime(trip.startTimeMs)}",
+                        text = "${strings.categoryLabel(trip.category).uppercase(Locale.getDefault())} • ${DriveFormatters.formatDateTime(trip.startTimeMs)}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = TelemetryCyan,
+                        color = palette.primaryAccent,
                     )
                     Text(
                         text = trip.title,
                         style = MaterialTheme.typography.headlineMedium,
+                        color = palette.textPrimary,
                     )
                 }
                 Row {
                     TextButton(onClick = { showEditDialog = true }) {
-                        Text("Edit")
+                        Text(strings.btnEdit)
                     }
                     IconButton(onClick = { onDeleteTrip(trip) }) {
                         Icon(
                             imageVector = CockpitIcons.Trash,
-                            contentDescription = "Delete trip",
-                            tint = AlertCrimson,
+                            contentDescription = strings.btnDelete,
+                            tint = palette.crimson,
                         )
                     }
                 }
             }
 
-            // Route Map
             RoutePathCanvas(points = trip.routePoints)
 
-            // Speed Profile Chart
             SpeedTimelineChart(
                 points = trip.routePoints,
                 speedLimitKmh = settings.speedLimitAlertKmh,
             )
 
-            // Drive vs Traffic Split
             DriveVsTrafficCard(
                 activeDriveMs = trip.activeDriveDurationMs,
                 trafficStoppedMs = trip.trafficStoppedDurationMs,
@@ -418,23 +443,22 @@ fun TripDetailBottomSheet(
                 trafficThresholdKmh = settings.trafficThresholdKmh,
             )
 
-            // Complete Telemetry Grid
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 TelemetryMetricTile(
-                    label = "TOTAL DISTANCE",
+                    label = strings.totalKmLogged,
                     value = "${DriveFormatters.formatDistanceKm(trip.distanceKm)} km",
-                    subValue = "Total time ${DriveFormatters.formatDurationCompact(trip.totalTrackedDurationMs)}",
-                    accent = TelemetryCyan,
+                    subValue = "${strings.coastingLabel}: ${DriveFormatters.formatDistanceKm(trip.coastingDistanceKm)} km",
+                    accent = palette.primaryAccent,
                     modifier = Modifier.weight(1f),
                 )
                 TelemetryMetricTile(
-                    label = "AVERAGE SPEED",
+                    label = strings.movingAvgSpeed,
                     value = "${DriveFormatters.formatSpeed(trip.movingAvgSpeedKmh)} km/h",
-                    subValue = "Overall ${DriveFormatters.formatSpeed(trip.overallAvgSpeedKmh)} km/h",
-                    accent = TelemetryCyan,
+                    subValue = "${strings.overallAvgPrefix} ${DriveFormatters.formatSpeed(trip.overallAvgSpeedKmh)} km/h",
+                    accent = palette.primaryAccent,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -444,21 +468,17 @@ fun TripDetailBottomSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 TelemetryMetricTile(
-                    label = "MAX SPEED",
+                    label = strings.maxSpeed,
                     value = "${DriveFormatters.formatSpeed(trip.maxSpeedKmh)} km/h",
-                    subValue = if (trip.overspeedDurationMs > 0L) {
-                        "Above limit ${DriveFormatters.formatDurationCompact(trip.overspeedDurationMs)}"
-                    } else {
-                        "Within speed limit"
-                    },
-                    accent = if (trip.overspeedDurationMs > 0L) AlertCrimson else TelemetryEmerald,
+                    subValue = "${strings.minMovingSpeed}: ${trip.minMovingSpeedKmh?.let { "${DriveFormatters.formatSpeed(it)} km/h" } ?: "--"}",
+                    accent = if (trip.overspeedDurationMs > 0L) palette.crimson else palette.emerald,
                     modifier = Modifier.weight(1f),
                 )
                 TelemetryMetricTile(
-                    label = "MIN MOVING SPEED",
-                    value = trip.minMovingSpeedKmh?.let { "${DriveFormatters.formatSpeed(it)} km/h" } ?: "-- km/h",
-                    subValue = "Lowest non-stopped crawl",
-                    accent = TrafficAmber,
+                    label = "${strings.ecoScoreLabel} & FUEL",
+                    value = "Eco ${trip.ecoScore} • Smooth ${trip.smoothnessScore}",
+                    subValue = "${DriveFormatters.formatFuelLiters(trip.estimatedFuelLiters)} (${DriveFormatters.formatFuelRate(trip.effectiveLitersPer100Km)})",
+                    accent = palette.emerald,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -468,17 +488,17 @@ fun TripDetailBottomSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 TelemetryMetricTile(
-                    label = "DRIVING SMOOTHNESS",
-                    value = "${trip.smoothnessScore} / 100",
-                    subValue = "${trip.hardBrakeCount} hard brakes • ${trip.rapidAccelCount} rapid accels",
-                    accent = TelemetryEmerald,
+                    label = strings.peakGLabel,
+                    value = DriveFormatters.formatG(trip.maxCombinedG),
+                    subValue = "${trip.peakEstimatedHp} HP • 0–100: ${DriveFormatters.formatBenchmarkSec(trip.best0To100Sec)}",
+                    accent = palette.purple,
                     modifier = Modifier.weight(1f),
                 )
                 TelemetryMetricTile(
-                    label = "ESTIMATED FUEL",
-                    value = DriveFormatters.formatFuelLiters(trip.estimatedFuelLiters),
-                    subValue = "${DriveFormatters.formatFuelLiters(trip.trafficIdleFuelLiters)} burned in traffic",
-                    accent = TrafficAmber,
+                    label = strings.bestLapLabel,
+                    value = DriveFormatters.formatLapTime(trip.bestLapMs),
+                    subValue = "${trip.completedLapsCount} timed laps",
+                    accent = palette.purple,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -486,32 +506,33 @@ fun TripDetailBottomSheet(
             if (trip.events.isNotEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = CockpitCard,
+                    color = palette.card,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, CockpitBorder, RoundedCornerShape(18.dp)),
+                        .border(1.dp, palette.border, RoundedCornerShape(18.dp)),
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = "DRIVING EVENTS (${trip.events.size})",
+                            text = "${strings.drivingEventsHeader} (${trip.events.size})",
                             style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondaryDark,
+                            color = palette.textSecondary,
                         )
                         trip.events.take(12).forEach { ev ->
                             val evColor = when (ev.type) {
-                                DriveEventType.TRAFFIC_STOP -> TrafficAmber
-                                DriveEventType.HARD_BRAKE, DriveEventType.OVERSPEED -> AlertCrimson
-                                DriveEventType.RAPID_ACCEL -> TelemetryCyan
+                                DriveEventType.TRAFFIC_STOP -> palette.amber
+                                DriveEventType.HARD_BRAKE, DriveEventType.OVERSPEED -> palette.crimson
+                                DriveEventType.LAP_COMPLETED, DriveEventType.LAUNCH_0_100 -> palette.purple
+                                DriveEventType.RAPID_ACCEL -> palette.primaryAccent
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = "${ev.type.label} • ${ev.detail}",
+                                    text = "${strings.eventLabel(ev.type)} • ${ev.detail}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = evColor,
                                     modifier = Modifier.weight(1f),
@@ -519,7 +540,7 @@ fun TripDetailBottomSheet(
                                 Text(
                                     text = DriveFormatters.formatTimeOfDay(ev.timestampMs),
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = TextSecondaryDark,
+                                    color = palette.textSecondary,
                                 )
                             }
                         }
@@ -527,7 +548,6 @@ fun TripDetailBottomSheet(
                 }
             }
 
-            // GPX & CSV Export Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -536,29 +556,21 @@ fun TripDetailBottomSheet(
                     onClick = { onExportGpx(trip) },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = TelemetryCyan,
-                        contentColor = Color(0xFF03232C),
+                        containerColor = palette.primaryAccent,
+                        contentColor = palette.onPrimaryAccent,
                     ),
                 ) {
-                    Icon(
-                        imageVector = CockpitIcons.Share,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
+                    Icon(CockpitIcons.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Export GPX", fontWeight = FontWeight.Bold)
+                    Text(strings.btnExportGpx, fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(
                     onClick = { onExportCsv(trip) },
                     modifier = Modifier.weight(1f),
                 ) {
-                    Icon(
-                        imageVector = CockpitIcons.Share,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
+                    Icon(CockpitIcons.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Export CSV")
+                    Text(strings.btnExportCsv, color = palette.textPrimary)
                 }
             }
 
@@ -571,13 +583,14 @@ fun TripDetailBottomSheet(
         var editedCategory by rememberSaveable(trip.id) { mutableStateOf(trip.category) }
         AlertDialog(
             onDismissRequest = { showEditDialog = false },
-            title = { Text("Edit Trip") },
+            containerColor = palette.card,
+            title = { Text(strings.btnEdit, color = palette.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
                         value = editedTitle,
                         onValueChange = { editedTitle = it },
-                        label = { Text("Title") },
+                        label = { Text(strings.tripTitleHint) },
                         singleLine = true,
                     )
                     Row(
@@ -588,7 +601,7 @@ fun TripDetailBottomSheet(
                             FilterChip(
                                 selected = editedCategory == cat,
                                 onClick = { editedCategory = cat },
-                                label = { Text(cat.label) },
+                                label = { Text(strings.categoryLabel(cat)) },
                             )
                         }
                     }
@@ -601,22 +614,22 @@ fun TripDetailBottomSheet(
                         showEditDialog = false
                     }
                 ) {
-                    Text("Save")
+                    Text(strings.btnSaveTrip)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showEditDialog = false }) {
-                    Text("Cancel")
+                    Text(strings.btnCancel)
                 }
             },
         )
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF090E17)
+@Preview(showBackground = true)
 @Composable
-fun TripHistoryScreenPreview() {
-    CaptainsLogTheme {
+fun TripHistoryLightPreview() {
+    CaptainsLogTheme(themeMode = ThemeMode.LIGHT) {
         TripHistoryScreen(
             trips = SampleTripsFactory.createSampleTrips(),
             selectedCategory = null,

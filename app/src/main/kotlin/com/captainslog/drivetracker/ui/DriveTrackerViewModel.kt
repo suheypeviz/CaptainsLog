@@ -7,14 +7,21 @@ import com.captainslog.drivetracker.AppContainer
 import com.captainslog.drivetracker.data.SettingsStore
 import com.captainslog.drivetracker.data.TripRepository
 import com.captainslog.drivetracker.model.DriveSettings
+import com.captainslog.drivetracker.model.DriverBadgeStatus
+import com.captainslog.drivetracker.model.GForceSnapshot
 import com.captainslog.drivetracker.model.LifetimeInsights
 import com.captainslog.drivetracker.model.LiveDriveSnapshot
+import com.captainslog.drivetracker.model.TrackSessionSnapshot
 import com.captainslog.drivetracker.model.TripCategory
 import com.captainslog.drivetracker.model.TripRecord
 import com.captainslog.drivetracker.service.DriveSessionController
+import com.captainslog.drivetracker.tracking.BadgeEngine
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class DriveTrackerViewModel(
@@ -24,10 +31,21 @@ class DriveTrackerViewModel(
 ) : ViewModel() {
 
     val liveSnapshot: StateFlow<LiveDriveSnapshot> = sessionController.liveSnapshot
+    val trackSnapshot: StateFlow<TrackSessionSnapshot> = sessionController.trackSnapshot
+    val gForce: StateFlow<GForceSnapshot> = sessionController.gForce
     val trips: StateFlow<List<TripRecord>> = tripRepository.trips
     val insights: StateFlow<LifetimeInsights> = tripRepository.insights
     val settings: StateFlow<DriveSettings> = settingsStore.settings
     val lastCompletedTrip: StateFlow<TripRecord?> = sessionController.lastCompletedTrip
+
+    val badges: StateFlow<List<DriverBadgeStatus>> = combine(
+        trips,
+        insights,
+        liveSnapshot,
+        trackSnapshot,
+    ) { tripList, insightData, live, track ->
+        BadgeEngine.evaluateBadges(tripList, insightData, live, track)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _selectedCategoryFilter = MutableStateFlow<TripCategory?>(null)
     val selectedCategoryFilter: StateFlow<TripCategory?> = _selectedCategoryFilter.asStateFlow()
@@ -53,6 +71,39 @@ class DriveTrackerViewModel(
 
     fun finishDrive(customTitle: String?, category: TripCategory) {
         sessionController.finishDrive(customTitle = customTitle, category = category)
+    }
+
+    // Track Mode & G-Meter controls
+    fun setTrackStartGateHere(): Boolean = sessionController.setTrackStartGateHere()
+
+    fun clearTrackGate() {
+        sessionController.clearTrackGate()
+    }
+
+    fun resetTrackLaps() {
+        sessionController.resetTrackLaps()
+    }
+
+    fun startRealTrackSession(): Boolean = sessionController.startRealTrackSession()
+
+    fun startSimulatedTrackSession() {
+        sessionController.startSimulatedTrackSession()
+    }
+
+    fun stopTrackSession() {
+        sessionController.stopTrackSession(saveToLogbook = true)
+    }
+
+    fun calibrateGMeter() {
+        sessionController.calibrateGMeter()
+    }
+
+    fun resetPerformanceRuns() {
+        sessionController.resetPerformanceRuns()
+    }
+
+    fun playTestSpeedChime() {
+        sessionController.playTestSpeedChime()
     }
 
     fun dismissCompletedBanner() {

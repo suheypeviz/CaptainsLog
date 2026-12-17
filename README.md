@@ -1,28 +1,33 @@
-# Captain's Log — Android Drive Tracker
+# Captain's Log v2.0 — Hypermiling, Commute & Track Telemetry
 
-**Captain's Log** (`com.marevastudios.captainslog`) is a native Android drive-tracking & telemetry app built with **Kotlin** and **Jetpack Compose (Material 3)**.
+**Captain's Log** (`com.marevastudios.captainslog`) is a native Android driver telemetry application built with **Kotlin** and **Jetpack Compose (Material 3)** for daily commuting, **hypermiling**, and **performance / track-day driving**.
 
-## Core & Extra Features
+## Key Features
 
-- **Kilometers Driven (`km`)**: Haversine great-circle distance tracking with horizontal accuracy gating and stationary GPS drift rejection (prevents red-light GPS jitter from adding phantom distance).
-- **Actual Drive Time vs. Time in Traffic**:
-  - **Actual Drive Time**: Time elapsed while actively moving above the configurable traffic threshold (default `3.5 km/h`).
-  - **Time in Traffic (Stopped Time)**: Automatically measured whenever vehicle speed drops below the traffic threshold during an active drive, including distinct **traffic stop count** and **traffic share %**. Manual pauses (e.g., fuel or coffee stops) are tracked separately so they never distort traffic time or overall average speed.
-- **Speed Telemetry**:
-  - **Live Speedometer Gauge**: 240° sweep instrument dial with speed-limit notch and color-coded status (Cyan/Emerald cruising, Amber in traffic, Crimson overspeed).
-  - **Moving Average Speed** & **Overall Average Speed** (including traffic stops).
-  - **Maximum Speed** & **Minimum Moving Speed** (lowest non-stopped crawl speed).
-- **Extra Features**:
-  - **Background Foreground Location Service**: Keeps recording reliably when the screen is off or another navigation app is in focus, with Pause/Resume and Finish controls in the notification shade.
-  - **Color-Coded Route Map & Speed Timeline Graph**: Vector GPS trajectory colored by cruising, traffic stops, and overspeed segments, paired with a speed-over-time area chart.
-  - **Driving Smoothness & Fuel/Idle Estimator**: Detects hard braking and rapid acceleration events to compute a `0–100` smoothness score, plus estimated fuel consumed and fuel wasted idling in traffic.
-  - **Built-in Live Drive Simulator**: Tap **Simulate** on the Cockpit screen to test live 1 Hz urban, red-light traffic, and highway telemetry indoors or on an emulator.
-  - **Trip Logbook, Lifetime Insights & GPX / CSV Export**: Local SQLite persistence with category filters (`Commute`, `City`, `Highway`, `Road Trip`, `Work`), lifetime analytics, and one-tap **GPX 1.1** and **CSV** sharing.
+- **Pure-White Light Mode, Dark Mode & Follow System**:
+  - **Light Mode** uses crisp `#FFFFFF` pure white across backgrounds, telemetry cards, charts, gauges, bottom sheets, and navigation bar with dark edge-to-edge system bar icons.
+  - **Dark Mode** provides an obsidian night-cockpit display; **Follow System** tracks Android's theme automatically.
+- **Multi-Language Support (Instant Switch & Android Locale Config)**:
+  - **English**, **Turkish (Türkçe)**, **German (Deutsch)**, **Chinese (中文)**, plus **Follow System**.
+- **Subtle Harmonic Speed-Limit & Lap Chimes**:
+  - Synthesizes a soft two-tone harmonic bell chime (`AudioTrack` 44.1 kHz PCM) with smart cooldown hysteresis when crossing your configured speed limit, plus telemetry chimes on lap crossings and Personal Best laps.
+- **Track Mode & Precision Start/Finish Lap Timer**:
+  - Lock any GPS position and heading as your **Start/Finish Gate** (`Set Start/Finish Here`).
+  - **2D Line-Segment Intersection Interpolation** computes millisecond-accurate lap crossings (`MM:SS.mmm`), **S1 / S2 / S3 sector splits**, **Purple Personal Best Laps**, and **Live Time Delta (`+/- 0.00s`)**.
+  - Includes a closed-circuit **Simulate Circuit** mode for live indoor testing.
+- **Hardware Friction-Circle G-Meter**:
+  - Real-time lateral (cornering) and longitudinal (braking/acceleration) G-force bullseye with a 36-point fading comet trail, quadrant peak G trackers, and one-tap **Zero Mount** tilt calibration.
+- **Petrolhead Drag, Braking & Wheel Power Box**:
+  - Automatic `0–60 km/h`, `0–100 km/h`, `80–120 km/h` roll-on, `100–0 km/h` braking time & stopping distance, `1/4 Mile (402m)` time & trap speed, and physics-estimated **Wheel Power (`HP` & `kW`)** from configurable vehicle mass.
+- **Hypermiling & Eco Coach**:
+  - Tracks **DFCO Zero-Fuel Coasting Glide (`km` & `%`)**, instant & effective `L/100km`, aerodynamic sweet-spot (`50–85 km/h`) efficiency, braking kinetic heat loss (`Wh`), live Eco Coach tips, and a `0–100` **Eco Score**.
+- **12 Driver Badges**:
+  - Unlock *Smooth Operator* (>80 smoothness), *Velvet Foot*, *Hypermiler*, *Feather Sipper*, *Momentum Glider*, *Green Wave*, *Traffic Zen*, *Grand Tourer*, *Apex Predator* (0.55G+), *Launch Control* (0–100), *Track Day Regular*, and *Purple Sector*.
+- **Core Drive & Traffic Logbook + GPX/CSV Export**:
+  - Distance (`km`), actual drive time vs. stopped traffic time (`%` & stop count), moving & overall average speeds, max & min moving speeds, foreground background-tracking notification, SQLite persistence, and one-tap **GPX 1.1** & **CSV** export.
 
 ## Build & Test
 
 ```bash
-./gradlew testDebugUnitTest assembleDebug
+./gradlew testDebugUnitTest assembleDebug bundleRelease
 ```
-
-The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.

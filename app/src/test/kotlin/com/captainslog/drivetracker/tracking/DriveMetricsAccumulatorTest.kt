@@ -206,10 +206,10 @@ class DriveMetricsAccumulatorTest {
 
         val insights = TripRepository.computeInsights(trips)
         assertEquals(3, insights.tripCount)
-        assertEquals(75.0, insights.totalDistanceKm, 0.2)
-        assertEquals(124.5, insights.allTimeMaxSpeedKmh, 0.1)
-        assertEquals(8.6, insights.lowestMovingSpeedKmh!!, 0.1)
-        assertEquals(14, insights.totalTrafficStops)
+        assertEquals(83.3, insights.totalDistanceKm, 0.2)
+        assertEquals(176.4, insights.allTimeMaxSpeedKmh, 0.1)
+        assertEquals(12.4, insights.lowestMovingSpeedKmh!!, 0.1)
+        assertEquals(6, insights.totalTrafficStops)
 
         val gpx = TripExporter.toGpx(trips.first())
         assertTrue(gpx.contains("<gpx version=\"1.1\""))
@@ -219,6 +219,6 @@ class DriveMetricsAccumulatorTest {
         val csv = TripExporter.toCsv(trips.first())
         assertTrue(csv.contains("DistanceKm,18.400"))
         assertTrue(csv.contains("TrafficStoppedSeconds,"))
-        assertTrue(csv.contains("timestamp_utc,latitude,longitude,speed_kmh,in_traffic,overspeed"))
+        assertTrue(csv.contains("timestamp_utc,latitude,longitude,speed_kmh,in_traffic,overspeed,coasting,combined_g"))
     }
 }

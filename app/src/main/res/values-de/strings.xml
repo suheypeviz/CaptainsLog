@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Captain\'s Log</string>
+    <string name="notification_channel_name">Aktive Fahrtenaufzeichnung</string>
+    <string name="notification_channel_desc">Zeigt Distanz, Tempo und Stauzeit während einer aktiven Fahrt an.</string>
+</resources>

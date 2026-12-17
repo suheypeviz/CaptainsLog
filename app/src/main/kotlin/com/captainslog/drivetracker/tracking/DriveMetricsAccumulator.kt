@@ -4,6 +4,7 @@ import com.captainslog.drivetracker.model.DriveEvent
 import com.captainslog.drivetracker.model.DriveEventType
 import com.captainslog.drivetracker.model.DriveSettings
 import com.captainslog.drivetracker.model.DriveStatus
+import com.captainslog.drivetracker.model.GForceSnapshot
 import com.captainslog.drivetracker.model.GpsSample
 import com.captainslog.drivetracker.model.LiveDriveSnapshot
 import com.captainslog.drivetracker.model.RoutePoint
@@ -89,14 +90,8 @@ object GeoMath {
 }
 
 /**
- * Deterministic, pure-Kotlin telemetry accumulator for an active drive session.
- *
- * Handles:
- * - Distance accumulation (km) with stationary GPS jitter rejection
- * - Active drive time vs. traffic/stopped time classification
- * - Moving average speed, overall average speed, max speed, and min moving speed
- * - Distinct traffic stop counting with hysteresis so brief threshold wobbles don't double-count
- * - Smoothness events (hard braking, rapid acceleration, overspeed alerts) & fuel estimates
+ * Deterministic, pure-Kotlin telemetry accumulator combining core drive/traffic stats,
+ * hypermiling DFCO & eco analysis, and petrolhead performance benchmarks.
  */
 class DriveMetricsAccumulator(
     private val maxAcceptedAccuracyMeters: Float = 48f,
@@ -140,6 +135,10 @@ class DriveMetricsAccumulator(
     private var lastSpeedForDeltaKmh: Double? = null
     private var lastSpeedTimestampMs: Long = 0L
 
+    private var sessionMaxCombinedG: Double = 0.0
+    private val hypermilingEngine = HypermilingEngine()
+    private val performanceEngine = PerformanceTimerEngine()
+
     private val routePoints = ArrayList<RoutePoint>()
     private val events = ArrayList<DriveEvent>()
 
@@ -158,6 +157,7 @@ class DriveMetricsAccumulator(
         isPaused = true
         currentSpeedKmh = 0.0
         lastSpeedForDeltaKmh = null
+        performanceEngine.clearTransientRuns()
     }
 
     fun resume(nowMs: Long) {
@@ -168,6 +168,10 @@ class DriveMetricsAccumulator(
         lastSample = null
         lastDistanceAnchor = null
         lastSpeedForDeltaKmh = null
+    }
+
+    fun resetPerformanceRuns() {
+        performanceEngine.reset()
     }
 
     fun reset() {
@@ -200,47 +204,58 @@ class DriveMetricsAccumulator(
         lastDistanceAnchor = null
         lastSpeedForDeltaKmh = null
         lastSpeedTimestampMs = 0L
+        sessionMaxCombinedG = 0.0
+        hypermilingEngine.reset()
+        performanceEngine.reset()
         routePoints.clear()
         events.clear()
     }
 
-    /**
-     * Advances live timers between GPS fixes (e.g., from a 1 Hz UI/foreground ticker).
-     * If no GPS update has arrived for > 6 seconds while supposedly moving, decays speed safely.
-     */
-    fun onTick(nowMs: Long, settings: DriveSettings): LiveDriveSnapshot {
-        if (!isActiveSession) return LiveDriveSnapshot()
+    fun onTick(
+        nowMs: Long,
+        settings: DriveSettings,
+        gForce: GForceSnapshot = GForceSnapshot(),
+    ): LiveDriveSnapshot {
+        if (!isActiveSession) return LiveDriveSnapshot(gForce = gForce)
+        sessionMaxCombinedG = max(sessionMaxCombinedG, gForce.maxCombinedG)
         if (isPaused) {
             advancePausedDuration(nowMs)
-            return snapshot(settings)
+            return snapshot(settings, gForce)
         }
         val prevSample = lastSample
         if (prevSample != null && nowMs - prevSample.timestampMs > 6_500L && currentSpeedKmh > 0.0) {
             currentSpeedKmh = (currentSpeedKmh * 0.5).let { if (it < 1.0) 0.0 else it }
         }
+        val dtTick = (nowMs - lastClockTickMs).coerceAtLeast(0L)
+        if (dtTick > 0L && currentSpeedKmh < settings.trafficThresholdKmh) {
+            hypermilingEngine.onIdleTick(dtTick, settings)
+        }
         advanceDurations(nowMs, settings)
-        return snapshot(settings)
+        return snapshot(settings, gForce)
     }
 
-    /** Processes a new GPS fix and updates distance, speeds, traffic state, and driving events. */
-    fun onGpsSample(sample: GpsSample, settings: DriveSettings): LiveDriveSnapshot {
-        if (!isActiveSession) return LiveDriveSnapshot()
+    fun onGpsSample(
+        sample: GpsSample,
+        settings: DriveSettings,
+        gForce: GForceSnapshot = GForceSnapshot(),
+    ): LiveDriveSnapshot {
+        if (!isActiveSession) return LiveDriveSnapshot(gForce = gForce)
         gpsAccuracyMeters = sample.accuracyMeters
+        sessionMaxCombinedG = max(sessionMaxCombinedG, gForce.maxCombinedG)
 
         if (isPaused) {
             advancePausedDuration(sample.timestampMs)
-            return snapshot(settings)
+            return snapshot(settings, gForce)
         }
 
-        // Reject noisy fixes with very poor horizontal accuracy
         if (sample.accuracyMeters != null && sample.accuracyMeters > maxAcceptedAccuracyMeters) {
             advanceDurations(sample.timestampMs, settings)
-            return snapshot(settings)
+            return snapshot(settings, gForce)
         }
 
         val prev = lastSample
         if (prev != null && sample.timestampMs < prev.timestampMs) {
-            return snapshot(settings)
+            return snapshot(settings, gForce)
         }
 
         var derivedSpeedKmh = sample.reportedSpeedMps?.takeIf { it >= 0f }?.let { it * 3.6 }
@@ -261,9 +276,8 @@ class DriveMetricsAccumulator(
                 0.0
             }
 
-            // Reject impossible GPS jump/teleport glitches
             if (impliedAnchorSpeedKmh > maxPlausibleSpeedKmh) {
-                return snapshot(settings)
+                return snapshot(settings, gForce)
             }
 
             if (derivedSpeedKmh == null && prev != null && sample.timestampMs > prev.timestampMs) {
@@ -279,12 +293,12 @@ class DriveMetricsAccumulator(
         }
 
         val effectiveSpeedKmh = (derivedSpeedKmh ?: 0.0).coerceAtLeast(0.0)
+        val previousSpeed = currentSpeedKmh
+        val stepDtMs = (sample.timestampMs - lastClockTickMs).coerceAtLeast(0L)
 
-        // Advance time buckets up to sample.timestampMs using the new effective speed
         currentSpeedKmh = effectiveSpeedKmh
         advanceDurations(sample.timestampMs, settings, sample)
 
-        // Update heading from hardware bearing or coordinate movement
         if (sample.bearingDegrees != null && effectiveSpeedKmh >= settings.trafficThresholdKmh) {
             headingDegrees = sample.bearingDegrees
         } else if (anchor != null && segmentMetersFromAnchor >= 4.0) {
@@ -296,8 +310,8 @@ class DriveMetricsAccumulator(
             )
         }
 
-        // Accumulate distance only when moving OR when displacement clearly exceeds stationary GPS jitter
         val jitterFloorMeters = max(12.0, ((sample.accuracyMeters ?: 6f) * 1.5f).toDouble())
+        var acceptedSegmentMeters = 0.0
         if (anchor == null) {
             lastDistanceAnchor = sample
         } else if (
@@ -305,27 +319,51 @@ class DriveMetricsAccumulator(
             segmentMetersFromAnchor >= jitterFloorMeters
         ) {
             distanceMeters += segmentMetersFromAnchor
+            acceptedSegmentMeters = segmentMetersFromAnchor
             lastDistanceAnchor = sample
         }
 
-        // Update max speed and minimum moving speed
+        val isDfcoCoasting = hypermilingEngine.onStep(
+            prevSpeedKmh = previousSpeed,
+            currSpeedKmh = effectiveSpeedKmh,
+            dtMs = stepDtMs,
+            segmentMeters = acceptedSegmentMeters,
+            settings = settings,
+        )
+
+        val (perfSnap, completed0To100) = performanceEngine.onSpeedSample(
+            speedKmh = effectiveSpeedKmh,
+            timestampMs = sample.timestampMs,
+            vehicleMassKg = settings.vehicleMassKg,
+        )
+        if (completed0To100 && perfSnap.best0To100Sec != null) {
+            recordEvent(
+                DriveEvent(
+                    type = DriveEventType.LAUNCH_0_100,
+                    timestampMs = sample.timestampMs,
+                    speedKmh = effectiveSpeedKmh,
+                    latitude = sample.latitude,
+                    longitude = sample.longitude,
+                    detail = "0–100 km/h in ${"%.2f".format(perfSnap.best0To100Sec)}s",
+                )
+            )
+        }
+
         val isMovingNow = effectiveSpeedKmh >= settings.trafficThresholdKmh
         if (isMovingNow) {
             hasMovedInSession = true
             if (effectiveSpeedKmh > maxSpeedKmh) {
                 maxSpeedKmh = effectiveSpeedKmh
             }
-            // Record min moving speed once vehicle is genuinely underway (avoid single sub-second startup sample)
             if (continuousMovingMs >= 1_000L || minMovingSpeedKmh == null) {
                 minMovingSpeedKmh = minMovingSpeedKmh?.let { min(it, effectiveSpeedKmh) } ?: effectiveSpeedKmh
             }
         }
 
-        // Detect acceleration / braking events
         val prevSpeed = lastSpeedForDeltaKmh
         if (prevSpeed != null && sample.timestampMs > lastSpeedTimestampMs) {
             val dtSec = (sample.timestampMs - lastSpeedTimestampMs) / 1000.0
-            if (dtSec in 0.4..5.0) {
+            if (dtSec in 0.2..5.0) {
                 val accelKmhPerSec = (effectiveSpeedKmh - prevSpeed) / dtSec
                 if (
                     accelKmhPerSec <= hardBrakeThresholdKmhPerSec &&
@@ -340,7 +378,7 @@ class DriveMetricsAccumulator(
                             speedKmh = effectiveSpeedKmh,
                             latitude = sample.latitude,
                             longitude = sample.longitude,
-                            detail = "Decelerated ${"%.1f".format(-accelKmhPerSec)} km/h/s",
+                            detail = "-${"%.1f".format(-accelKmhPerSec)} km/h/s",
                         )
                     )
                 } else if (
@@ -356,7 +394,7 @@ class DriveMetricsAccumulator(
                             speedKmh = effectiveSpeedKmh,
                             latitude = sample.latitude,
                             longitude = sample.longitude,
-                            detail = "Accelerated +${"%.1f".format(accelKmhPerSec)} km/h/s",
+                            detail = "+${"%.1f".format(accelKmhPerSec)} km/h/s",
                         )
                     )
                 }
@@ -375,7 +413,7 @@ class DriveMetricsAccumulator(
                     speedKmh = effectiveSpeedKmh,
                     latitude = sample.latitude,
                     longitude = sample.longitude,
-                    detail = "Reached ${"%.0f".format(effectiveSpeedKmh)} km/h (limit ${"%.0f".format(settings.speedLimitAlertKmh)})",
+                    detail = "${"%.0f".format(effectiveSpeedKmh)} km/h (> ${"%.0f".format(settings.speedLimitAlertKmh)})",
                 )
             )
         }
@@ -389,11 +427,13 @@ class DriveMetricsAccumulator(
                 altitudeMeters = sample.altitudeMeters,
                 isTrafficStop = !isMovingNow,
                 isOverspeed = isOverspeed,
+                isCoasting = isDfcoCoasting,
+                combinedG = gForce.combinedG,
             )
         )
 
         lastSample = sample
-        return snapshot(settings)
+        return snapshot(settings, gForce)
     }
 
     fun finish(
@@ -401,6 +441,9 @@ class DriveMetricsAccumulator(
         title: String,
         category: TripCategory,
         settings: DriveSettings,
+        gForce: GForceSnapshot = GForceSnapshot(),
+        completedLapsCount: Int = 0,
+        bestLapMs: Long? = null,
     ): TripRecord? {
         if (!isActiveSession) return null
         if (isPaused) {
@@ -408,7 +451,7 @@ class DriveMetricsAccumulator(
         } else {
             advanceDurations(nowMs, settings)
         }
-        val snap = snapshot(settings)
+        val snap = snapshot(settings, gForce)
         val record = TripRecord(
             title = title.ifBlank { "Drive" },
             category = category,
@@ -427,6 +470,13 @@ class DriveMetricsAccumulator(
             rapidAccelCount = snap.rapidAccelCount,
             overspeedDurationMs = snap.overspeedDurationMs,
             smoothnessScore = snap.smoothnessScore,
+            ecoScore = snap.hypermiling.ecoScore,
+            coastingDistanceKm = snap.hypermiling.coastingDistanceKm,
+            maxCombinedG = max(sessionMaxCombinedG, gForce.maxCombinedG),
+            peakEstimatedHp = snap.performance.peakEstimatedHp,
+            best0To100Sec = snap.performance.best0To100Sec,
+            completedLapsCount = completedLapsCount,
+            bestLapMs = bestLapMs,
             estimatedFuelLiters = snap.estimatedFuelLiters,
             trafficIdleFuelLiters = snap.trafficIdleFuelLiters,
             isSimulated = snap.isSimulation,
@@ -437,8 +487,11 @@ class DriveMetricsAccumulator(
         return record
     }
 
-    fun snapshot(settings: DriveSettings): LiveDriveSnapshot {
-        if (!isActiveSession) return LiveDriveSnapshot()
+    fun snapshot(
+        settings: DriveSettings,
+        gForce: GForceSnapshot = GForceSnapshot(),
+    ): LiveDriveSnapshot {
+        if (!isActiveSession) return LiveDriveSnapshot(gForce = gForce)
         val distKm = distanceMeters / 1000.0
         val movingHours = activeDriveDurationMs / 3_600_000.0
         val totalHours = (activeDriveDurationMs + trafficStoppedDurationMs) / 3_600_000.0
@@ -461,9 +514,28 @@ class DriveMetricsAccumulator(
             else -> DriveStatus.IN_TRAFFIC
         }
 
-        val drivingFuel = (distKm / 100.0) * settings.fuelLitersPer100Km
-        val idleFuel = (trafficStoppedDurationMs / 3_600_000.0) * settings.idleFuelLitersPerHour
-        val totalFuel = drivingFuel + idleFuel
+        val totalTrackedMs = activeDriveDurationMs + trafficStoppedDurationMs
+        val trafficSharePct = if (totalTrackedMs <= 0L) {
+            0
+        } else {
+            ((trafficStoppedDurationMs * 100.0) / totalTrackedMs).toInt().coerceIn(0, 100)
+        }
+
+        val hyperSnap = hypermilingEngine.snapshot(
+            totalDistanceMeters = distanceMeters,
+            trafficSharePercent = trafficSharePct,
+            hardBrakeCount = hardBrakeCount,
+            rapidAccelCount = rapidAccelCount,
+            isIdleStandby = false,
+        )
+
+        val totalFuel = if (hypermilingEngine.totalFuelLiters() > 0.0) {
+            hypermilingEngine.totalFuelLiters()
+        } else {
+            ((distKm / 100.0) * settings.fuelLitersPer100Km) +
+                ((trafficStoppedDurationMs / 3_600_000.0) * settings.idleFuelLitersPerHour)
+        }
+        val idleFuel = hypermilingEngine.idleFuelLiters()
 
         val overspeedMinutes = overspeedDurationMs / 60_000.0
         val penalty = (hardBrakeCount * 6) + (rapidAccelCount * 4) + (overspeedMinutes * 5.0).roundToInt()
@@ -492,6 +564,9 @@ class DriveMetricsAccumulator(
             smoothnessScore = smoothness,
             estimatedFuelLiters = totalFuel,
             trafficIdleFuelLiters = idleFuel,
+            hypermiling = hyperSnap,
+            performance = performanceEngine.snapshot(),
+            gForce = gForce.copy(maxCombinedG = max(sessionMaxCombinedG, gForce.maxCombinedG)),
             routePoints = routePoints.toList(),
             events = events.toList(),
         )
@@ -529,7 +604,6 @@ class DriveMetricsAccumulator(
             continuousStoppedMs += dtMs
             continuousMovingMs = 0L
 
-            // Count a distinct traffic stop once vehicle was moving previously and stops for >= 2.5s
             if (hasMovedInSession && !currentlyInTrafficStop && continuousStoppedMs >= 2_500L) {
                 currentlyInTrafficStop = true
                 trafficStopCount++
@@ -542,7 +616,7 @@ class DriveMetricsAccumulator(
                             speedKmh = currentSpeedKmh,
                             latitude = anchor.latitude,
                             longitude = anchor.longitude,
-                            detail = "Traffic stop #$trafficStopCount",
+                            detail = "#$trafficStopCount",
                         )
                     )
                 }
@@ -560,18 +634,17 @@ class DriveMetricsAccumulator(
                 point.latitude,
                 point.longitude,
             )
-            // Keep state-change points, points >= 2s apart, or >= 5m apart
             if (
                 dt < 1_500L &&
                 movedMeters < 5.0 &&
                 last.isTrafficStop == point.isTrafficStop &&
-                last.isOverspeed == point.isOverspeed
+                last.isOverspeed == point.isOverspeed &&
+                last.isCoasting == point.isCoasting
             ) {
                 return
             }
         }
         if (routePoints.size >= maxStoredRoutePoints) {
-            // Downsample older points evenly by removing every second interior point
             val compacted = ArrayList<RoutePoint>(maxStoredRoutePoints / 2 + 2)
             routePoints.forEachIndexed { idx, pt ->
                 if (idx == 0 || idx == routePoints.lastIndex || idx % 2 == 0) {

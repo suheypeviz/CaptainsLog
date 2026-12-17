@@ -11,13 +11,7 @@ import androidx.compose.ui.unit.dp
 
 object CockpitIcons {
     val Speedometer: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "Speedometer",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
+        ImageVector.Builder("Speedometer", 24.dp, 24.dp, 24f, 24f).apply {
             path(
                 stroke = SolidColor(Color.White),
                 strokeLineWidth = 2f,
@@ -37,14 +31,26 @@ object CockpitIcons {
         }.build()
     }
 
+    val TrackFlag: ImageVector by lazy {
+        ImageVector.Builder("TrackFlag", 24.dp, 24.dp, 24f, 24f).apply {
+            path(
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(5f, 21f)
+                verticalLineTo(4f)
+                horizontalLineTo(19f)
+                lineTo(16.5f, 8.5f)
+                lineTo(19f, 13f)
+                horizontalLineTo(5f)
+            }
+        }.build()
+    }
+
     val RouteLog: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "RouteLog",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
+        ImageVector.Builder("RouteLog", 24.dp, 24.dp, 24f, 24f).apply {
             path(
                 stroke = SolidColor(Color.White),
                 strokeLineWidth = 2f,
@@ -66,13 +72,7 @@ object CockpitIcons {
     }
 
     val Insights: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "Insights",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
+        ImageVector.Builder("Insights", 24.dp, 24.dp, 24f, 24f).apply {
             path(
                 stroke = SolidColor(Color.White),
                 strokeLineWidth = 2f,
@@ -91,18 +91,47 @@ object CockpitIcons {
         }.build()
     }
 
-    val Play: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "Play",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
+    val Medal: ImageVector by lazy {
+        ImageVector.Builder("Medal", 24.dp, 24.dp, 24f, 24f).apply {
             path(
-                fill = SolidColor(Color.White),
-                pathFillType = PathFillType.NonZero,
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
             ) {
+                moveTo(8.5f, 3f)
+                lineTo(12f, 8f)
+                lineTo(15.5f, 3f)
+                moveTo(12f, 9f)
+                arcTo(5.5f, 5.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 11.99f, 9f)
+            }
+        }.build()
+    }
+
+    val TargetGate: ImageVector by lazy {
+        ImageVector.Builder("TargetGate", 24.dp, 24.dp, 24f, 24f).apply {
+            path(
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+            ) {
+                moveTo(12f, 4f)
+                arcTo(8f, 8f, 0f, isMoreThanHalf = true, isPositiveArc = true, 11.99f, 4f)
+                moveTo(12f, 2f)
+                verticalLineTo(6f)
+                moveTo(12f, 18f)
+                verticalLineTo(22f)
+                moveTo(2f, 12f)
+                horizontalLineTo(6f)
+                moveTo(18f, 12f)
+                horizontalLineTo(22f)
+            }
+        }.build()
+    }
+
+    val Play: ImageVector by lazy {
+        ImageVector.Builder("Play", 24.dp, 24.dp, 24f, 24f).apply {
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.NonZero) {
                 moveTo(7f, 5.2f)
                 lineTo(18.5f, 12f)
                 lineTo(7f, 18.8f)
@@ -112,13 +141,7 @@ object CockpitIcons {
     }
 
     val Pause: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "Pause",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
+        ImageVector.Builder("Pause", 24.dp, 24.dp, 24f, 24f).apply {
             path(fill = SolidColor(Color.White)) {
                 moveTo(6.5f, 5f)
                 horizontalLineTo(10.2f)
@@ -135,13 +158,7 @@ object CockpitIcons {
     }
 
     val StopFlag: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "StopFlag",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
+        ImageVector.Builder("StopFlag", 24.dp, 24.dp, 24f, 24f).apply {
             path(fill = SolidColor(Color.White)) {
                 moveTo(6.5f, 6.5f)
                 horizontalLineTo(17.5f)
@@ -153,13 +170,7 @@ object CockpitIcons {
     }
 
     val Traffic: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "Traffic",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
+        ImageVector.Builder("Traffic", 24.dp, 24.dp, 24f, 24f).apply {
             path(
                 stroke = SolidColor(Color.White),
                 strokeLineWidth = 1.9f,
@@ -187,13 +198,7 @@ object CockpitIcons {
     }
 
     val Share: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "Share",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
+        ImageVector.Builder("Share", 24.dp, 24.dp, 24f, 24f).apply {
             path(
                 stroke = SolidColor(Color.White),
                 strokeLineWidth = 2f,
@@ -214,13 +219,7 @@ object CockpitIcons {
     }
 
     val Trash: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "Trash",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
+        ImageVector.Builder("Trash", 24.dp, 24.dp, 24f, 24f).apply {
             path(
                 stroke = SolidColor(Color.White),
                 strokeLineWidth = 2f,
@@ -242,17 +241,8 @@ object CockpitIcons {
     }
 
     val Bolt: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "Bolt",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
-            path(
-                fill = SolidColor(Color.White),
-                pathFillType = PathFillType.NonZero,
-            ) {
+        ImageVector.Builder("Bolt", 24.dp, 24.dp, 24f, 24f).apply {
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.NonZero) {
                 moveTo(13.5f, 2.5f)
                 lineTo(5.5f, 13.5f)
                 horizontalLineTo(11.5f)

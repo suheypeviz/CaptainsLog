@@ -4,6 +4,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.abs
 
 object DriveFormatters {
     private val dateTimeFormatter =
@@ -23,6 +24,33 @@ object DriveFormatters {
 
     fun formatSpeedWhole(kmh: Double): String =
         String.format(Locale.US, "%.0f", kmh)
+
+    fun formatG(g: Double): String =
+        String.format(Locale.US, "%.2fG", g)
+
+    fun formatBenchmarkSec(sec: Double?): String =
+        sec?.let { String.format(Locale.US, "%.2fs", it) } ?: "--"
+
+    fun formatLapTime(durationMs: Long?): String {
+        if (durationMs == null || durationMs <= 0L) return "--:--.---"
+        val minutes = durationMs / 60_000L
+        val seconds = (durationMs % 60_000L) / 1000L
+        val millis = durationMs % 1000L
+        return String.format(Locale.US, "%02d:%02d.%03d", minutes, seconds, millis)
+    }
+
+    fun formatSectorTime(durationMs: Long?): String {
+        if (durationMs == null || durationMs <= 0L) return "--.--"
+        val sec = durationMs / 1000.0
+        return String.format(Locale.US, "%.2fs", sec)
+    }
+
+    fun formatLapDelta(deltaMs: Long?): String {
+        if (deltaMs == null) return "±0.00s"
+        val sign = if (deltaMs <= 0L) "-" else "+"
+        val sec = abs(deltaMs) / 1000.0
+        return String.format(Locale.US, "%s%.2fs", sign, sec)
+    }
 
     fun formatDurationClock(durationMs: Long): String {
         val totalSeconds = (durationMs.coerceAtLeast(0L)) / 1000L
@@ -50,6 +78,9 @@ object DriveFormatters {
 
     fun formatFuelLiters(liters: Double): String =
         String.format(Locale.US, "%.2f L", liters)
+
+    fun formatFuelRate(lPer100: Double): String =
+        String.format(Locale.US, "%.1f L/100", lPer100)
 
     fun formatDateTime(epochMs: Long): String =
         dateTimeFormatter.format(Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()))
