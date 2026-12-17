@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Captain\'s Log</string>
+    <string name="notification_channel_name">Active Drive Tracking</string>
+    <string name="notification_channel_desc">Shows live distance, speed, and traffic duration during an active drive.</string>
+</resources>
