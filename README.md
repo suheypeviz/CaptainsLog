@@ -1,6 +1,6 @@
 # Captain's Log — Android Drive Tracker
 
-**Captain's Log** (`com.captainslog.drivetracker`) is a native Android drive-tracking & telemetry app built with **Kotlin** and **Jetpack Compose (Material 3)**.
+**Captain's Log** (`com.marevastudios.captainslog`) is a native Android drive-tracking & telemetry app built with **Kotlin** and **Jetpack Compose (Material 3)**.
 
 ## Core & Extra Features
 

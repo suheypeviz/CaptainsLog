@@ -8,7 +8,7 @@ android {
   namespace = "com.captainslog.drivetracker"
   compileSdk = 36
   defaultConfig {
-    applicationId = "com.captainslog.drivetracker"
+    applicationId = "com.marevastudios.captainslog"
     minSdk = 26
     targetSdk = 36
     versionCode = 1
