@@ -73,15 +73,13 @@ class DriveTrackerViewModel(
         sessionController.finishDrive(customTitle = customTitle, category = category)
     }
 
-    // Track Mode & G-Meter controls
-    fun setTrackStartGateHere(): Boolean = sessionController.setTrackStartGateHere()
+    // Petrolhead Track Mode & G-Meter controls
+    fun onSelectPetrolheadMode(): Boolean = sessionController.onSelectPetrolheadMode()
 
-    fun clearTrackGate() {
-        sessionController.clearTrackGate()
-    }
+    fun relocateTrackStartPointHere(): Boolean = sessionController.relocateTrackStartPointHere()
 
-    fun resetTrackLaps() {
-        sessionController.resetTrackLaps()
+    fun resetTrackSession() {
+        sessionController.resetTrackSession()
     }
 
     fun startRealTrackSession(): Boolean = sessionController.startRealTrackSession()
@@ -96,10 +94,6 @@ class DriveTrackerViewModel(
 
     fun calibrateGMeter() {
         sessionController.calibrateGMeter()
-    }
-
-    fun resetPerformanceRuns() {
-        sessionController.resetPerformanceRuns()
     }
 
     fun playTestSpeedChime() {

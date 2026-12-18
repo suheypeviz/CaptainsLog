@@ -2,10 +2,9 @@ package com.captainslog.drivetracker.tracking
 
 import com.captainslog.drivetracker.model.PerformanceBenchmarks
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 /**
- * Motorsport drag, roll-on, braking, quarter-mile, and physics-based wheel power engine.
+ * Motorsport acceleration, roll-on, braking, and quarter-mile benchmark timer.
  */
 class PerformanceTimerEngine {
     private var best0To60Sec: Double? = null
@@ -16,12 +15,6 @@ class PerformanceTimerEngine {
     private var bestQuarterMileSec: Double? = null
     private var bestQuarterMileTrapKmh: Double? = null
 
-    private var currentHp: Int = 0
-    private var currentKw: Int = 0
-    private var peakHp: Int = 0
-    private var peakKw: Int = 0
-
-    // Standing start state
     private var launchArmed: Boolean = true
     private var launchActive: Boolean = false
     private var launchStartMs: Long = 0L
@@ -30,10 +23,8 @@ class PerformanceTimerEngine {
     private var hit100InCurrentLaunch: Boolean = false
     private var hitQuarterInCurrentLaunch: Boolean = false
 
-    // 80-120 roll-on state
     private var roll80StartMs: Long? = null
 
-    // 100-0 braking state
     private var armed100Brake: Boolean = false
     private var brake100StartMs: Long? = null
     private var brake100Meters: Double = 0.0
@@ -49,10 +40,6 @@ class PerformanceTimerEngine {
         best100To0Meters = null
         bestQuarterMileSec = null
         bestQuarterMileTrapKmh = null
-        currentHp = 0
-        currentKw = 0
-        peakHp = 0
-        peakKw = 0
         clearTransientRuns()
     }
 
@@ -73,13 +60,12 @@ class PerformanceTimerEngine {
     }
 
     /**
-     * Updates acceleration/braking runs and real-time wheel HP/kW estimate.
-     * Returns `true` if a new 0-100 km/h benchmark was completed on this sample.
+     * Updates acceleration and braking benchmarks from GPS speed samples.
+     * Returns `true` if a new 0-100 km/h sprint was completed on this sample.
      */
     fun onSpeedSample(
         speedKmh: Double,
         timestampMs: Long,
-        vehicleMassKg: Double,
     ): Pair<PerformanceBenchmarks, Boolean> {
         var completedNew0To100 = false
         val lastSpeed = prevSpeedKmh
@@ -96,30 +82,11 @@ class PerformanceTimerEngine {
             val stepMeters = vMean * dtSec
             val accelMps2 = (vCurr - vPrev) / dtSec
 
-            // Physics power estimate: P = (m*a + F_aero + F_roll) * v
-            if (vMean >= 1.5 && accelMps2 > -0.15) {
-                val fInertial = vehicleMassKg * accelMps2.coerceAtLeast(0.0)
-                val fAero = 0.5 * 1.225 * 0.64 * vMean * vMean
-                val fRoll = vehicleMassKg * 9.80665 * 0.012
-                val watts = ((fInertial + fAero + fRoll) * vMean).coerceIn(0.0, 900_000.0)
-                val kw = (watts / 1000.0).roundToInt()
-                val hp = (watts / 745.7).roundToInt()
-                currentKw = ((currentKw * 0.45) + (kw * 0.55)).roundToInt()
-                currentHp = ((currentHp * 0.45) + (hp * 0.55)).roundToInt()
-                if (currentKw > peakKw) peakKw = currentKw
-                if (currentHp > peakHp) peakHp = currentHp
-            } else {
-                currentKw = (currentKw * 0.5).roundToInt()
-                currentHp = (currentHp * 0.5).roundToInt()
-            }
-
-            // Re-arm standing launch when nearly stopped
             if (speedKmh < 2.2) {
                 launchArmed = true
                 launchActive = false
             }
 
-            // Start launch clock when accelerating across 2.5 km/h from a stop
             if (launchArmed && !launchActive && lastSpeed < 3.0 && speedKmh >= 2.5) {
                 val frac = ((2.5 - lastSpeed) / (speedKmh - lastSpeed).coerceAtLeast(0.1)).coerceIn(0.0, 1.0)
                 launchStartMs = prevTimestampMs + (frac * dtSec * 1000.0).toLong()
@@ -163,7 +130,6 @@ class PerformanceTimerEngine {
                 }
             }
 
-            // 80 -> 120 km/h roll-on
             if (lastSpeed < 80.0 && speedKmh >= 80.0) {
                 roll80StartMs = interpolateCrossingMs(lastSpeed, speedKmh, 80.0, prevTimestampMs, timestampMs)
             }
@@ -179,7 +145,6 @@ class PerformanceTimerEngine {
                 }
             }
 
-            // 100 -> 0 km/h braking test
             if (speedKmh >= 100.0) {
                 armed100Brake = true
                 brake100StartMs = null
@@ -220,10 +185,6 @@ class PerformanceTimerEngine {
         best100To0Meters = best100To0Meters,
         bestQuarterMileSec = bestQuarterMileSec,
         bestQuarterMileTrapKmh = bestQuarterMileTrapKmh,
-        currentEstimatedHp = currentHp,
-        currentEstimatedKw = currentKw,
-        peakEstimatedHp = peakHp,
-        peakEstimatedKw = peakKw,
         isLaunchArmed = launchArmed,
     )
 

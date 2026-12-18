@@ -93,16 +93,13 @@ fun InsightsSettingsScreen(
             color = palette.textPrimary,
         )
 
-        // Appearance (Pure White Light / Dark / Follow System) & 4-Language Switcher Card
         AppearanceAndLanguageCard(
             settings = settings,
             onUpdateSettings = onUpdateSettings,
         )
 
-        // Driver Badges Showcase Gallery (Smooth Operator, Hypermiler, Apex Predator, etc.)
         DriverBadgesGalleryCard(badges = badges)
 
-        // Hero Lifetime Summary Card
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = palette.card,
@@ -170,9 +167,9 @@ fun InsightsSettingsScreen(
                         modifier = Modifier.weight(1f),
                     )
                     TelemetryMetricTile(
-                        label = strings.petrolheadHeader.take(15),
-                        value = "${DriveFormatters.formatG(insights.allTimeMaxG)} • ${insights.allTimePeakHp} HP",
-                        subValue = "0–100: ${DriveFormatters.formatBenchmarkSec(insights.allTimeBest0To100Sec)} • ${insights.totalTrackLaps} laps",
+                        label = strings.navPetrolhead.uppercase(Locale.getDefault()),
+                        value = "${DriveFormatters.formatG(insights.allTimeMaxG)} • ${insights.totalTrackLaps} laps",
+                        subValue = "0–100: ${DriveFormatters.formatBenchmarkSec(insights.allTimeBest0To100Sec)} • ${DriveFormatters.formatLapTime(insights.allTimeBestLapMs)}",
                         accent = palette.purple,
                         modifier = Modifier.weight(1f),
                     )
@@ -225,7 +222,7 @@ fun InsightsSettingsScreen(
             }
         }
 
-        // Telemetry Thresholds, Chime Sound & Vehicle Physics Settings Card
+        // Telemetry Thresholds, Chime Sound & Fuel Settings Card
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = palette.card,
@@ -243,7 +240,6 @@ fun InsightsSettingsScreen(
                     color = palette.primaryAccent,
                 )
 
-                // Traffic Stop Threshold
                 Column {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -271,7 +267,6 @@ fun InsightsSettingsScreen(
                     )
                 }
 
-                // Speed Limit Alert + Subtle Acoustic Chime
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -332,7 +327,6 @@ fun InsightsSettingsScreen(
                     }
                 }
 
-                // Fuel Economy Baseline
                 Column {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -355,30 +349,6 @@ fun InsightsSettingsScreen(
                     )
                 }
 
-                // Vehicle Mass (kg) for Wheel HP & Braking Energy Math
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(strings.vehicleMassLabel, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
-                        Text(
-                            "${settings.vehicleMassKg.roundToInt()} kg",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = palette.purple,
-                        )
-                    }
-                    Slider(
-                        value = settings.vehicleMassKg.toFloat(),
-                        onValueChange = { v ->
-                            val rounded = ((v / 25f).roundToInt() * 25).toDouble()
-                            onUpdateSettings { it.copy(vehicleMassKg = rounded) }
-                        },
-                        valueRange = 900f..2800f,
-                    )
-                }
-
-                // Keep Screen Awake
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -402,7 +372,6 @@ fun InsightsSettingsScreen(
             }
         }
 
-        // Sample Data & Clear Actions
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),

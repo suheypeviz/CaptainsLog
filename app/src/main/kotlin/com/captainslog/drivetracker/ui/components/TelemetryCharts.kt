@@ -201,8 +201,13 @@ fun SpeedometerGauge(
     }
 }
 
+/**
+ * True circular live G-Meter bullseye graph (Friction Circle / Kamm's Circle) for Petrolhead Mode.
+ * Plots concentric 0.25G, 0.50G, 0.75G, 1.00G, and 1.25G circular rings, orthogonal & 45-degree
+ * axes, peak quadrant indicators, a 36-sample fading G-comet trail, live force vector, and puck.
+ */
 @Composable
-fun GMeterBullseyeCanvas(
+fun GMeterCircleGraph(
     gForce: GForceSnapshot,
     modifier: Modifier = Modifier,
     maxScaleG: Float = 1.25f,
@@ -212,100 +217,184 @@ fun GMeterBullseyeCanvas(
 
     val animLat by animateFloatAsState(
         targetValue = gForce.lateralG.toFloat().coerceIn(-maxScaleG, maxScaleG),
-        animationSpec = tween(durationMillis = 120),
-        label = "g_lat",
+        animationSpec = tween(durationMillis = 100),
+        label = "g_circle_lat",
     )
     val animLon by animateFloatAsState(
         targetValue = gForce.longitudinalG.toFloat().coerceIn(-maxScaleG, maxScaleG),
-        animationSpec = tween(durationMillis = 120),
-        label = "g_lon",
+        animationSpec = tween(durationMillis = 100),
+        label = "g_circle_lon",
     )
 
     Box(
         modifier = modifier
-            .size(216.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .size(236.dp)
+            .clip(CircleShape)
             .background(palette.chartCanvas)
-            .border(1.dp, palette.border, RoundedCornerShape(20.dp)),
+            .border(2.dp, palette.border, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
-            val maxRadius = (size.minDimension / 2f) - 22.dp.toPx()
+            val maxRadius = (size.minDimension / 2f) - 20.dp.toPx()
 
-            // Bullseye rings at 0.3G, 0.6G, 0.9G, 1.2G
-            val rings = listOf(0.3f, 0.6f, 0.9f, 1.2f)
-            rings.forEachIndexed { idx, gRing ->
+            // Subtle radial background tint
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        palette.primaryAccent.copy(alpha = if (palette.isDark) 0.08f else 0.04f),
+                        Color.Transparent,
+                    ),
+                    center = center,
+                    radius = maxRadius,
+                ),
+                radius = maxRadius,
+                center = center,
+            )
+
+            // Concentric circular G-force rings: 0.25G, 0.50G, 0.75G, 1.00G (highlighted!), 1.25G
+            val rings = listOf(0.25f, 0.50f, 0.75f, 1.00f, 1.25f)
+            rings.forEach { gRing ->
                 val r = maxRadius * (gRing / maxScaleG)
+                val isOneG = kotlin.math.abs(gRing - 1.00f) < 0.01f
+                val isHalfG = kotlin.math.abs(gRing - 0.50f) < 0.01f
                 drawCircle(
-                    color = if (idx == 2) palette.amber.copy(alpha = 0.45f) else palette.border,
+                    color = when {
+                        isOneG -> palette.amber.copy(alpha = 0.65f)
+                        isHalfG -> palette.primaryAccent.copy(alpha = 0.38f)
+                        else -> palette.border
+                    },
                     radius = r,
                     center = center,
-                    style = Stroke(width = if (idx == 2) 1.6.dp.toPx() else 1.dp.toPx()),
+                    style = Stroke(
+                        width = if (isOneG) 1.8.dp.toPx() else 1.dp.toPx(),
+                        pathEffect = if (isOneG) PathEffect.dashPathEffect(floatArrayOf(10f, 7f)) else null,
+                    ),
                 )
             }
 
-            // Crosshairs
+            // Diagonal 45-degree reference spokes
+            val diag = (maxRadius * 0.7071f)
+            drawLine(
+                color = palette.gridLine,
+                start = Offset(center.x - diag, center.y - diag),
+                end = Offset(center.x + diag, center.y + diag),
+                strokeWidth = 1f,
+            )
+            drawLine(
+                color = palette.gridLine,
+                start = Offset(center.x - diag, center.y + diag),
+                end = Offset(center.x + diag, center.y - diag),
+                strokeWidth = 1f,
+            )
+
+            // Primary orthogonal crosshairs
             drawLine(
                 color = palette.border,
                 start = Offset(center.x - maxRadius, center.y),
                 end = Offset(center.x + maxRadius, center.y),
-                strokeWidth = 1.dp.toPx(),
+                strokeWidth = 1.3.dp.toPx(),
             )
             drawLine(
                 color = palette.border,
                 start = Offset(center.x, center.y - maxRadius),
                 end = Offset(center.x, center.y + maxRadius),
-                strokeWidth = 1.dp.toPx(),
+                strokeWidth = 1.3.dp.toPx(),
             )
 
             fun mapG(lat: Float, lon: Float): Offset {
                 val x = center.x + (lat / maxScaleG).coerceIn(-1f, 1f) * maxRadius
-                // Braking (-lon) pitches nose forward (up), Acceleration (+lon) squats rear (down)
+                // Braking (-lon) pitches forward (up), Acceleration (+lon) squats rear (down)
                 val y = center.y + (lon / maxScaleG).coerceIn(-1f, 1f) * maxRadius
                 return Offset(x, y)
             }
 
-            // Fading comet trail of recent G-loading
+            // Peak directional markers on axes
+            if (gForce.peakBrakeG > 0.05) {
+                drawCircle(
+                    color = palette.crimson.copy(alpha = 0.7f),
+                    radius = 3.dp.toPx(),
+                    center = mapG(0f, -gForce.peakBrakeG.toFloat()),
+                )
+            }
+            if (gForce.peakAccelG > 0.05) {
+                drawCircle(
+                    color = palette.emerald.copy(alpha = 0.7f),
+                    radius = 3.dp.toPx(),
+                    center = mapG(0f, gForce.peakAccelG.toFloat()),
+                )
+            }
+            if (gForce.peakLeftG > 0.05) {
+                drawCircle(
+                    color = palette.amber.copy(alpha = 0.7f),
+                    radius = 3.dp.toPx(),
+                    center = mapG(-gForce.peakLeftG.toFloat(), 0f),
+                )
+            }
+            if (gForce.peakRightG > 0.05) {
+                drawCircle(
+                    color = palette.amber.copy(alpha = 0.7f),
+                    radius = 3.dp.toPx(),
+                    center = mapG(gForce.peakRightG.toFloat(), 0f),
+                )
+            }
+
+            // Fading G-trail comet tail
             val trail = gForce.trail
             for (i in 1 until trail.size) {
-                val alpha = (i.toFloat() / trail.size.toFloat()) * 0.55f
+                val alpha = (i.toFloat() / trail.size.toFloat()) * 0.60f
                 drawLine(
-                    color = palette.primaryAccent.copy(alpha = alpha),
+                    color = palette.purple.copy(alpha = alpha),
                     start = mapG(trail[i - 1].lateralG, trail[i - 1].longitudinalG),
                     end = mapG(trail[i].lateralG, trail[i].longitudinalG),
-                    strokeWidth = 2.5.dp.toPx(),
+                    strokeWidth = 2.6.dp.toPx(),
                     cap = StrokeCap.Round,
                 )
             }
 
-            // Active G puck
+            // Live G-vector stem from center (0,0) to active puck
             val puckPos = mapG(animLat, animLon)
             val puckColor = when {
-                gForce.combinedG >= 0.85 -> palette.crimson
-                gForce.combinedG >= 0.45 -> palette.amber
+                gForce.combinedG >= 0.90 -> palette.crimson
+                gForce.combinedG >= 0.50 -> palette.amber
                 else -> palette.primaryAccent
             }
+            drawLine(
+                color = puckColor.copy(alpha = 0.55f),
+                start = center,
+                end = puckPos,
+                strokeWidth = 2.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+
+            // Center origin pin
             drawCircle(
-                color = puckColor.copy(alpha = 0.25f),
-                radius = 13.dp.toPx(),
+                color = palette.textSecondary.copy(alpha = 0.5f),
+                radius = 2.5.dp.toPx(),
+                center = center,
+            )
+
+            // Active glowing G-puck
+            drawCircle(
+                color = puckColor.copy(alpha = 0.26f),
+                radius = 14.dp.toPx(),
                 center = puckPos,
             )
             drawCircle(
                 color = puckColor,
-                radius = 6.5.dp.toPx(),
+                radius = 6.8.dp.toPx(),
                 center = puckPos,
             )
         }
 
-        // Axis labels
+        // Perimeter directional labels inside the circular dial
         Text(
             text = strings.gBrake,
             style = MaterialTheme.typography.labelSmall,
             color = palette.textSecondary,
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 5.dp),
+                .padding(top = 6.dp),
         )
         Text(
             text = strings.gAccel,
@@ -313,7 +402,7 @@ fun GMeterBullseyeCanvas(
             color = palette.textSecondary,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 5.dp),
+                .padding(bottom = 6.dp),
         )
         Text(
             text = strings.gLeft,
@@ -321,7 +410,7 @@ fun GMeterBullseyeCanvas(
             color = palette.textSecondary,
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .padding(start = 7.dp),
+                .padding(start = 8.dp),
         )
         Text(
             text = strings.gRight,
@@ -329,7 +418,16 @@ fun GMeterBullseyeCanvas(
             color = palette.textSecondary,
             modifier = Modifier
                 .align(Alignment.CenterEnd)
-                .padding(end = 7.dp),
+                .padding(end = 8.dp),
+        )
+        // 1.0G ring callout
+        Text(
+            text = "1.0G",
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.amber.copy(alpha = 0.85f),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 38.dp, end = 34.dp),
         )
     }
 }
@@ -339,6 +437,7 @@ fun RoutePathCanvas(
     points: List<RoutePoint>,
     modifier: Modifier = Modifier,
     startFinishGate: StartFinishGate? = null,
+    trackModeOnly: Boolean = false,
     emptyMessage: String = "",
 ) {
     val palette = CockpitTheme.palette
@@ -410,11 +509,19 @@ fun RoutePathCanvas(
                 val p1 = mapped[i]
                 val p2 = mapped[i + 1]
                 val targetPt = points[i + 1]
-                val segColor = when {
-                    targetPt.isOverspeed -> palette.crimson
-                    targetPt.isTrafficStop || targetPt.speedKmh < 12.0 -> palette.amber
-                    targetPt.isCoasting -> palette.emerald
-                    else -> palette.primaryAccent
+                val segColor = if (trackModeOnly) {
+                    when {
+                        targetPt.combinedG >= 0.80 -> palette.crimson
+                        targetPt.combinedG >= 0.45 -> palette.amber
+                        else -> palette.primaryAccent
+                    }
+                } else {
+                    when {
+                        targetPt.isOverspeed -> palette.crimson
+                        targetPt.isTrafficStop || targetPt.speedKmh < 12.0 -> palette.amber
+                        targetPt.isCoasting -> palette.emerald
+                        else -> palette.primaryAccent
+                    }
                 }
                 drawLine(
                     color = segColor,
@@ -425,41 +532,48 @@ fun RoutePathCanvas(
                 )
             }
 
-            // Start/Finish gate line if set
+            // Saved GPS Start Point / Start-Finish Gate marker
             if (startFinishGate != null) {
                 val gateCenter = mapLatLon(startFinishGate.latitude, startFinishGate.longitude)
                 val rad = Math.toRadians(startFinishGate.headingDegrees.toDouble())
                 val perpX = cos(rad).toFloat()
                 val perpY = sin(rad).toFloat()
-                val halfLen = 11.dp.toPx()
+                val halfLen = 12.dp.toPx()
                 drawLine(
                     color = palette.purple,
                     start = Offset(gateCenter.x - perpX * halfLen, gateCenter.y - perpY * halfLen),
                     end = Offset(gateCenter.x + perpX * halfLen, gateCenter.y + perpY * halfLen),
-                    strokeWidth = 4.dp.toPx(),
+                    strokeWidth = 4.2.dp.toPx(),
                     cap = StrokeCap.Round,
+                )
+                drawCircle(
+                    color = palette.purple,
+                    radius = 5.dp.toPx(),
+                    center = gateCenter,
                 )
             }
 
-            var lastStopDrawn: Offset? = null
-            points.forEachIndexed { index, pt ->
-                if (pt.isTrafficStop && index > 0 && index < points.lastIndex) {
-                    val pos = mapped[index]
-                    val farEnough = lastStopDrawn?.let {
-                        (pos - it).getDistance() > 14.dp.toPx()
-                    } ?: true
-                    if (farEnough) {
-                        lastStopDrawn = pos
-                        drawCircle(
-                            color = palette.amber.copy(alpha = 0.25f),
-                            radius = 7.dp.toPx(),
-                            center = pos,
-                        )
-                        drawCircle(
-                            color = palette.amber,
-                            radius = 3.2.dp.toPx(),
-                            center = pos,
-                        )
+            if (!trackModeOnly) {
+                var lastStopDrawn: Offset? = null
+                points.forEachIndexed { index, pt ->
+                    if (pt.isTrafficStop && index > 0 && index < points.lastIndex) {
+                        val pos = mapped[index]
+                        val farEnough = lastStopDrawn?.let {
+                            (pos - it).getDistance() > 14.dp.toPx()
+                        } ?: true
+                        if (farEnough) {
+                            lastStopDrawn = pos
+                            drawCircle(
+                                color = palette.amber.copy(alpha = 0.25f),
+                                radius = 7.dp.toPx(),
+                                center = pos,
+                            )
+                            drawCircle(
+                                color = palette.amber,
+                                radius = 3.2.dp.toPx(),
+                                center = pos,
+                            )
+                        }
                     }
                 }
             }
@@ -490,16 +604,21 @@ fun RoutePathCanvas(
                     .align(Alignment.BottomStart)
                     .padding(10.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(palette.card.copy(alpha = 0.90f))
+                    .background(palette.card.copy(alpha = 0.92f))
                     .border(1.dp, palette.border, RoundedCornerShape(8.dp))
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LegendDot(color = palette.primaryAccent, label = strings.legendCruise)
-                LegendDot(color = palette.emerald, label = strings.legendCoast)
-                LegendDot(color = palette.amber, label = strings.legendTraffic)
-                LegendDot(color = palette.crimson, label = strings.legendLimitPlus)
+                if (trackModeOnly) {
+                    LegendDot(color = palette.primaryAccent, label = strings.legendTrackLine)
+                    LegendDot(color = palette.purple, label = strings.legendStartPoint)
+                } else {
+                    LegendDot(color = palette.primaryAccent, label = strings.legendCruise)
+                    LegendDot(color = palette.emerald, label = strings.legendCoast)
+                    LegendDot(color = palette.amber, label = strings.legendTraffic)
+                    LegendDot(color = palette.crimson, label = strings.legendLimitPlus)
+                }
             }
         }
     }

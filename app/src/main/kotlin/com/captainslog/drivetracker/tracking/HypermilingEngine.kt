@@ -9,10 +9,12 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
- * Physics-informed hypermiling & fuel-economy analyzer tracking DFCO zero-fuel coasting,
+ * Hypermiling & fuel-economy analyzer tracking DFCO zero-fuel coasting,
  * aerodynamic drag load, braking kinetic heat loss, and a 0-100 Eco Score.
  */
-class HypermilingEngine {
+class HypermilingEngine(
+    private val referenceMassKg: Double = 1450.0,
+) {
     private var totalFuelLiters: Double = 0.0
     private var idleFuelLiters: Double = 0.0
     private var coastingMeters: Double = 0.0
@@ -33,9 +35,6 @@ class HypermilingEngine {
         currentEcoState = EcoState.STANDBY
     }
 
-    /**
-     * Processes one kinematic step and returns whether the vehicle is currently in DFCO zero-fuel glide.
-     */
     fun onStep(
         prevSpeedKmh: Double,
         currSpeedKmh: Double,
@@ -60,7 +59,6 @@ class HypermilingEngine {
         val accelKmhPerSec = if (dtSec > 0.05) (currSpeedKmh - prevSpeedKmh) / dtSec else 0.0
         val accelMps2 = accelKmhPerSec / 3.6
 
-        // Deceleration Fuel Cut-Off (DFCO): gentle engine-braking glide >= 18 km/h
         val isDfcoGlide = currSpeedKmh >= 18.0 && accelKmhPerSec in -7.8..-0.40
         if (isDfcoGlide) {
             coastingMeters += segmentMeters
@@ -69,16 +67,13 @@ class HypermilingEngine {
             return true
         }
 
-        // Kinetic energy lost to friction brakes during sharp braking
         if (accelMps2 < -1.55 && prevSpeedKmh > currSpeedKmh) {
             val v0 = prevSpeedKmh / 3.6
             val v1 = currSpeedKmh / 3.6
-            val deltaJoules = 0.5 * settings.vehicleMassKg * max(0.0, v0 * v0 - v1 * v1)
-            // Assume ~75% goes into brake heat rather than aero/rolling drag
+            val deltaJoules = 0.5 * referenceMassKg * max(0.0, v0 * v0 - v1 * v1)
             brakingEnergyLostWh += (deltaJoules * 0.75) / 3600.0
         }
 
-        // Speed & throttle load multiplier around vehicle baseline L/100km
         val aeroFactor = when {
             currSpeedKmh in 48.0..86.0 -> 0.84
             currSpeedKmh < 48.0 -> 1.08 + ((48.0 - currSpeedKmh) * 0.008)
@@ -159,7 +154,6 @@ class HypermilingEngine {
             0.0
         }
 
-        // Eco Score (0..100): rewards coasting & sweet-spot driving, penalizes braking heat & idle
         val bonus = (coastPct * 0.35) + (sweetPct * 0.14)
         val penalty = (hardBrakeCount * 4.5) +
             (rapidAccelCount * 4.0) +

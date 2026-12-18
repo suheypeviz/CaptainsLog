@@ -22,7 +22,6 @@ enum class AppLanguage(val tag: String, val nativeName: String) {
 enum class CockpitTelemetryLens {
     BALANCED,
     HYPERMILING,
-    PETROLHEAD,
 }
 
 @Serializable
@@ -97,7 +96,6 @@ data class DriveSettings(
     val enableSpeedAlertSound: Boolean = true,
     val fuelLitersPer100Km: Double = 7.2,
     val idleFuelLitersPerHour: Double = 0.85,
-    val vehicleMassKg: Double = 1450.0,
     val keepScreenOnDuringDrive: Boolean = true,
 )
 
@@ -154,10 +152,6 @@ data class PerformanceBenchmarks(
     val best100To0Meters: Double? = null,
     val bestQuarterMileSec: Double? = null,
     val bestQuarterMileTrapKmh: Double? = null,
-    val currentEstimatedHp: Int = 0,
-    val currentEstimatedKw: Int = 0,
-    val peakEstimatedHp: Int = 0,
-    val peakEstimatedKw: Int = 0,
     val isLaunchArmed: Boolean = true,
 )
 
@@ -166,7 +160,8 @@ data class StartFinishGate(
     val latitude: Double,
     val longitude: Double,
     val headingDegrees: Float,
-    val gateWidthMeters: Double = 28.0,
+    val isHeadingAligned: Boolean = false,
+    val gateWidthMeters: Double = 30.0,
     val setAtTimestampMs: Long = 0L,
 )
 
@@ -189,11 +184,13 @@ data class LapRecord(
 data class TrackSessionSnapshot(
     val isActive: Boolean = false,
     val isSimulated: Boolean = false,
+    val waitingForGpsStartPoint: Boolean = false,
     val gate: StartFinishGate? = null,
     val hasCrossedStartGate: Boolean = false,
     val currentLapNumber: Int = 0,
     val currentLapElapsedMs: Long = 0L,
     val currentLapDistanceKm: Double = 0.0,
+    val totalTrackDistanceKm: Double = 0.0,
     val liveDeltaMs: Long? = null,
     val currentSector: Int = 1,
     val liveSector1Ms: Long? = null,
@@ -278,7 +275,6 @@ data class TripRecord(
     val ecoScore: Int = 88,
     val coastingDistanceKm: Double = 0.0,
     val maxCombinedG: Double = 0.0,
-    val peakEstimatedHp: Int = 0,
     val best0To100Sec: Double? = null,
     val completedLapsCount: Int = 0,
     val bestLapMs: Long? = null,
@@ -338,7 +334,6 @@ data class LifetimeInsights(
     val avgEcoScore: Int = 100,
     val totalCoastingKm: Double = 0.0,
     val allTimeMaxG: Double = 0.0,
-    val allTimePeakHp: Int = 0,
     val allTimeBest0To100Sec: Double? = null,
     val allTimeBestLapMs: Long? = null,
     val totalTrackLaps: Int = 0,

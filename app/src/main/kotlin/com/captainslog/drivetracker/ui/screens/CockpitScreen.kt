@@ -52,7 +52,6 @@ import com.captainslog.drivetracker.model.EcoState
 import com.captainslog.drivetracker.model.GForceSnapshot
 import com.captainslog.drivetracker.model.HypermilingSnapshot
 import com.captainslog.drivetracker.model.LiveDriveSnapshot
-import com.captainslog.drivetracker.model.PerformanceBenchmarks
 import com.captainslog.drivetracker.model.ThemeMode
 import com.captainslog.drivetracker.model.TripCategory
 import com.captainslog.drivetracker.model.TripRecord
@@ -79,6 +78,7 @@ fun CockpitScreen(
     onPauseDrive: () -> Unit,
     onResumeDrive: () -> Unit,
     onFinishDrive: (title: String?, category: TripCategory) -> Unit,
+    onSwitchToPetrolheadMode: () -> Unit = {},
     onInspectCompletedTrip: (TripRecord) -> Unit,
     onDismissCompletedBanner: () -> Unit,
     modifier: Modifier = Modifier,
@@ -100,7 +100,7 @@ fun CockpitScreen(
     ) {
         CockpitHeaderRow(snapshot = snapshot)
 
-        // Cockpit Telemetry Lens Switcher: Balanced | Hypermiler | Petrolhead
+        // Driving Mode Switcher: Road | Hypermiler | Petrolhead (switches to dedicated Track-Only Petrolhead screen!)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -121,9 +121,9 @@ fun CockpitScreen(
             )
             CockpitLensPill(
                 text = strings.lensPetrolhead,
-                selected = selectedLens == CockpitTelemetryLens.PETROLHEAD,
+                selected = false,
                 accent = palette.purple,
-                onClick = { selectedLens = CockpitTelemetryLens.PETROLHEAD },
+                onClick = onSwitchToPetrolheadMode,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -188,42 +188,31 @@ fun CockpitScreen(
             }
         }
 
-        // Contextual Hypermiling OR Petrolhead Live Panel!
-        when (selectedLens) {
-            CockpitTelemetryLens.HYPERMILING -> {
-                HypermilingCoachCard(hypermiling = snapshot.hypermiling)
-            }
-            CockpitTelemetryLens.PETROLHEAD -> {
-                PetrolheadCockpitCard(
-                    performance = snapshot.performance,
-                    gForce = gForce,
+        if (selectedLens == CockpitTelemetryLens.HYPERMILING) {
+            HypermilingCoachCard(hypermiling = snapshot.hypermiling)
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                TelemetryMetricTile(
+                    label = strings.ecoScoreLabel,
+                    value = "${snapshot.hypermiling.ecoScore} / 100",
+                    subValue = "${DriveFormatters.formatDistanceKm(snapshot.hypermiling.coastingDistanceKm)} km ${strings.legendCoast.lowercase()}",
+                    accent = palette.emerald,
+                    modifier = Modifier.weight(1f),
                 )
-            }
-            CockpitTelemetryLens.BALANCED -> {
-                // Compact Eco + G quick bar so both hypermilers & petrolheads get instant feedback
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    TelemetryMetricTile(
-                        label = strings.ecoScoreLabel,
-                        value = "${snapshot.hypermiling.ecoScore} / 100",
-                        subValue = "${DriveFormatters.formatDistanceKm(snapshot.hypermiling.coastingDistanceKm)} km ${strings.legendCoast.lowercase()}",
-                        accent = palette.emerald,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TelemetryMetricTile(
-                        label = strings.liveGForceLabel,
-                        value = DriveFormatters.formatG(gForce.combinedG),
-                        subValue = "${strings.peakGLabel} ${DriveFormatters.formatG(maxOf(gForce.maxCombinedG, snapshot.gForce.maxCombinedG))} • ${snapshot.performance.peakEstimatedHp} HP",
-                        accent = palette.purple,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                TelemetryMetricTile(
+                    label = strings.liveGForceLabel,
+                    value = DriveFormatters.formatG(gForce.combinedG),
+                    subValue = "${strings.peakGLabel} ${DriveFormatters.formatG(maxOf(gForce.maxCombinedG, snapshot.gForce.maxCombinedG))}",
+                    accent = palette.purple,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
 
-        // Drive Time vs. Traffic / Stopped Time Split Card
+        // Road Drive Time vs. Traffic / Stopped Time Split Card
         DriveVsTrafficCard(
             activeDriveMs = snapshot.activeDriveDurationMs,
             trafficStoppedMs = snapshot.trafficStoppedDurationMs,
@@ -427,78 +416,6 @@ private fun HypermilingCoachCard(hypermiling: HypermilingSnapshot) {
                         text = String.format(Locale.US, "%.0f Wh", hypermiling.brakingEnergyLostWh),
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.amber,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PetrolheadCockpitCard(
-    performance: PerformanceBenchmarks,
-    gForce: GForceSnapshot,
-) {
-    val palette = CockpitTheme.palette
-    val strings = appStrings()
-
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = palette.card,
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, palette.purple.copy(alpha = 0.45f), RoundedCornerShape(20.dp)),
-    ) {
-        Column(
-            modifier = Modifier.padding(15.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                text = strings.petrolheadHeader,
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.purple,
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column {
-                    Text(strings.liveGForceLabel, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
-                    Text(
-                        text = DriveFormatters.formatG(gForce.combinedG),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = palette.purple,
-                    )
-                    Text(
-                        text = "${strings.peakGLabel} ${DriveFormatters.formatG(gForce.maxCombinedG)}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.textSecondary,
-                    )
-                }
-                Column {
-                    Text(strings.estWheelPowerLabel, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
-                    Text(
-                        text = "${performance.currentEstimatedHp} HP (${performance.currentEstimatedKw} kW)",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = palette.primaryAccent,
-                    )
-                    Text(
-                        text = "Peak ${performance.peakEstimatedHp} HP",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.textSecondary,
-                    )
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(strings.zeroToHundredLabel, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
-                    Text(
-                        text = DriveFormatters.formatBenchmarkSec(performance.best0To100Sec),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = palette.emerald,
-                    )
-                    Text(
-                        text = "0–60: ${DriveFormatters.formatBenchmarkSec(performance.best0To60Sec)}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.textSecondary,
                     )
                 }
             }
@@ -967,7 +884,7 @@ private fun CompletedDriveBanner(
                     color = palette.emerald,
                 )
                 Text(
-                    text = "${DriveFormatters.formatDistanceKm(trip.distanceKm)} km • ${DriveFormatters.formatDurationCompact(trip.activeDriveDurationMs)} • Eco ${trip.ecoScore}",
+                    text = "${DriveFormatters.formatDistanceKm(trip.distanceKm)} km • Eco ${trip.ecoScore} • Smooth ${trip.smoothnessScore}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.textPrimary,
                 )

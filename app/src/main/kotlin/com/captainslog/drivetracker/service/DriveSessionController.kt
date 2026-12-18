@@ -19,7 +19,6 @@ import com.captainslog.drivetracker.model.DriveStatus
 import com.captainslog.drivetracker.model.GForceSnapshot
 import com.captainslog.drivetracker.model.GpsSample
 import com.captainslog.drivetracker.model.LiveDriveSnapshot
-import com.captainslog.drivetracker.model.PerformanceBenchmarks
 import com.captainslog.drivetracker.model.TrackSessionSnapshot
 import com.captainslog.drivetracker.model.TripCategory
 import com.captainslog.drivetracker.model.TripRecord
@@ -93,14 +92,6 @@ class DriveSessionController(
         gMeterManager.calibrateMount()
     }
 
-    fun resetPerformanceRuns() {
-        synchronized(lock) {
-            accumulator.resetPerformanceRuns()
-            gMeterManager.resetPeaks()
-            _liveSnapshot.value = accumulator.snapshot(settingsStore.settings.value, gForce.value)
-        }
-    }
-
     fun playTestSpeedChime() {
         ChimeSynthesizer.playSpeedLimitChime()
     }
@@ -170,18 +161,28 @@ class DriveSessionController(
         }
     }
 
-    // --- Track Mode & Start/Finish Lap Gate ---
+    // --- Petrolhead Track Mode (Auto-saves GPS Start Point & measures every lap pass) ---
+
+    /**
+     * Called automatically when the user selects Petrolhead mode.
+     * If GPS permission is granted and no session is active yet, begins live GPS track listening
+     * immediately so the driver's current GPS position is saved as the Start Point automatically.
+     */
+    fun onSelectPetrolheadMode(): Boolean {
+        if (_trackSnapshot.value.isActive) return true
+        if (!hasLocationPermission()) return false
+        return startRealTrackSession()
+    }
 
     @SuppressLint("MissingPermission")
-    fun setTrackStartGateHere(): Boolean {
+    fun relocateTrackStartPointHere(): Boolean {
         val nowMs = System.currentTimeMillis()
         synchronized(lock) {
-            if (lapTimerEngine.setGateFromLatestPosition(nowMs)) {
+            if (lapTimerEngine.relocateStartPointToLatestFix(nowMs)) {
                 _trackSnapshot.value = lapTimerEngine.snapshot(nowMs)
                 return true
             }
         }
-        // Try last known hardware location if available
         if (hasLocationPermission()) {
             val lm = appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
             val loc = listOf(
@@ -195,6 +196,7 @@ class DriveSessionController(
                         longitude = loc.longitude,
                         headingDegrees = if (loc.hasBearing()) loc.bearing else 0f,
                         nowMs = nowMs,
+                        isHeadingKnown = loc.hasBearing(),
                     )
                     _trackSnapshot.value = lapTimerEngine.snapshot(nowMs)
                 }
@@ -204,23 +206,18 @@ class DriveSessionController(
         return false
     }
 
-    fun clearTrackGate() {
+    fun resetTrackSession() {
+        val nowMs = System.currentTimeMillis()
         synchronized(lock) {
-            lapTimerEngine.clearGate()
-            _trackSnapshot.value = lapTimerEngine.snapshot()
-        }
-    }
-
-    fun resetTrackLaps() {
-        synchronized(lock) {
-            lapTimerEngine.resetLaps()
+            lapTimerEngine.resetLapsAndStartPoint(nowMs)
             accumulator.resetPerformanceRuns()
             gMeterManager.resetPeaks()
-            _trackSnapshot.value = lapTimerEngine.snapshot()
+            _trackSnapshot.value = lapTimerEngine.snapshot(nowMs)
             _liveSnapshot.value = accumulator.snapshot(settingsStore.settings.value, gForce.value)
         }
     }
 
+    @SuppressLint("MissingPermission")
     fun startRealTrackSession(): Boolean {
         if (!hasLocationPermission()) return false
         if (_liveSnapshot.value.isRecordingOrPaused) {
@@ -234,7 +231,26 @@ class DriveSessionController(
         val nowMs = System.currentTimeMillis()
         synchronized(lock) {
             accumulator.start(nowMs, simulated = false)
-            lapTimerEngine.startSession(simulated = false)
+            lapTimerEngine.startSession(simulated = false, autoCaptureStartPoint = true)
+
+            // Seed with fresh last-known GPS fix (< 30s old, <= 35m accuracy) if immediately available
+            val lm = appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            val recentFix = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+                .firstNotNullOfOrNull { p -> runCatching { lm?.getLastKnownLocation(p) }.getOrNull() }
+                ?.takeIf { (nowMs - it.time) in 0..30_000L && (!it.hasAccuracy() || it.accuracy <= 35f) }
+
+            if (recentFix != null) {
+                val seedSample = GpsSample(
+                    latitude = recentFix.latitude,
+                    longitude = recentFix.longitude,
+                    timestampMs = nowMs,
+                    reportedSpeedMps = if (recentFix.hasSpeed()) recentFix.speed else 0f,
+                    accuracyMeters = if (recentFix.hasAccuracy()) recentFix.accuracy else null,
+                    bearingDegrees = if (recentFix.hasBearing()) recentFix.bearing else null,
+                )
+                lapTimerEngine.onGpsSample(seedSample, gForce.value.combinedG)
+            }
+
             _trackSnapshot.value = lapTimerEngine.snapshot(nowMs)
             _liveSnapshot.value = accumulator.snapshot(settingsStore.settings.value, gForce.value)
         }
@@ -246,7 +262,7 @@ class DriveSessionController(
     }
 
     fun startSimulatedTrackSession() {
-        if (_liveSnapshot.value.isRecordingOrPaused) {
+        if (_liveSnapshot.value.isRecordingOrPaused && !_trackSnapshot.value.isActive) {
             finishDrive()
         }
         stopLocationUpdates()
@@ -260,62 +276,29 @@ class DriveSessionController(
         val nowMs = System.currentTimeMillis()
         synchronized(lock) {
             accumulator.start(nowMs, simulated = true)
-            if (lapTimerEngine.snapshot(nowMs).gate == null) {
-                val g = sim.defaultStartGate
-                lapTimerEngine.setStartFinishGate(
-                    latitude = g.latitude,
-                    longitude = g.longitude,
-                    headingDegrees = g.headingDegrees,
-                    nowMs = nowMs,
-                    gateWidthMeters = g.gateWidthMeters,
-                )
-            }
-            lapTimerEngine.startSession(simulated = true)
+            lapTimerEngine.startSession(simulated = true, autoCaptureStartPoint = true)
             _trackSnapshot.value = lapTimerEngine.snapshot(nowMs)
         }
 
-        // First perform a brief standing 0-100 launch into the circuit entry!
         trackTickerJob = scope.launch {
-            var launchPhaseStep = 0
             while (isActive) {
                 val now = System.currentTimeMillis()
                 val settings = settingsStore.settings.value
-                if (launchPhaseStep < 14) {
-                    // 14 * 250ms = 3.5s launch from 0 -> 118 km/h!
-                    val launchKmh = (launchPhaseStep * 9.2).coerceAtMost(120.0)
-                    val gLong = if (launchPhaseStep == 0) 0.0 else 0.68
-                    gMeterManager.feedSimulatedG(0.04, gLong)
-                    val gate = sim.defaultStartGate
-                    val sample = GpsSample(
-                        latitude = gate.latitude - 0.0012 + (launchPhaseStep * 0.00007),
-                        longitude = gate.longitude - 0.0006,
-                        timestampMs = now,
-                        reportedSpeedMps = (launchKmh / 3.6).toFloat(),
-                        accuracyMeters = 3f,
-                        bearingDegrees = gate.headingDegrees,
+                val tick = sim.nextTick(now, dtSec = 0.25)
+                gMeterManager.feedSimulatedG(tick.lateralG, tick.longitudinalG)
+                val crossing = synchronized(lock) {
+                    val live = accumulator.onGpsSample(tick.sample, settings, gForce.value)
+                    _liveSnapshot.value = live
+                    val (trackSnap, crossEv) = lapTimerEngine.onGpsSample(
+                        sample = tick.sample,
+                        combinedG = gForce.value.combinedG,
                     )
-                    synchronized(lock) {
-                        val live = accumulator.onGpsSample(sample, settings, gForce.value)
-                        _liveSnapshot.value = live
-                    }
-                    launchPhaseStep++
-                } else {
-                    val tick = sim.nextTick(now, dtSec = 0.25)
-                    gMeterManager.feedSimulatedG(tick.lateralG, tick.longitudinalG)
-                    val crossing = synchronized(lock) {
-                        val live = accumulator.onGpsSample(tick.sample, settings, gForce.value)
-                        _liveSnapshot.value = live
-                        val (trackSnap, crossEv) = lapTimerEngine.onGpsSample(
-                            sample = tick.sample,
-                            combinedG = gForce.value.combinedG,
-                        )
-                        _trackSnapshot.value = trackSnap
-                        checkSpeedLimitChime(live.currentSpeedKmh, now)
-                        crossEv
-                    }
-                    if (crossing != null && settings.enableSpeedAlertSound) {
-                        ChimeSynthesizer.playLapChime(crossing.isNewPersonalBest)
-                    }
+                    _trackSnapshot.value = trackSnap
+                    checkSpeedLimitChime(live.currentSpeedKmh, now)
+                    crossEv
+                }
+                if (crossing?.completedLap != null && settings.enableSpeedAlertSound) {
+                    ChimeSynthesizer.playLapChime(crossing.isNewPersonalBest)
                 }
                 delay(250L)
             }
@@ -345,7 +328,7 @@ class DriveSessionController(
             _trackSnapshot.value = tSnap
             val trip = accumulator.finish(
                 nowMs = nowMs,
-                title = "Track Session (${tSnap.laps.size} laps)",
+                title = "Petrolhead Track (${tSnap.laps.size} laps)",
                 category = TripCategory.TRACK_DAY,
                 settings = settingsStore.settings.value,
                 gForce = gForce.value,
@@ -389,9 +372,6 @@ class DriveSessionController(
     fun clearCompletedTripBanner() {
         _lastCompletedTrip.value = null
     }
-
-    val livePerformance: PerformanceBenchmarks
-        get() = _liveSnapshot.value.performance
 
     private fun startSessionInternal(simulated: Boolean) {
         stopLocationUpdates()
@@ -500,7 +480,7 @@ class DriveSessionController(
                     null
                 }
             }
-            if (crossing != null && settings.enableSpeedAlertSound) {
+            if (crossing?.completedLap != null && settings.enableSpeedAlertSound) {
                 ChimeSynthesizer.playLapChime(crossing.isNewPersonalBest)
             }
         }

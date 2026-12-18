@@ -6,7 +6,9 @@ import com.captainslog.drivetracker.model.RoutePoint
 import com.captainslog.drivetracker.model.StartFinishGate
 import com.captainslog.drivetracker.model.TrackSessionSnapshot
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -17,19 +19,29 @@ data class GateCrossingEvent(
 )
 
 /**
- * Sub-second 2D line-segment intersection lap timer with S1/S2/S3 sector splits and live delta.
+ * Petrolhead track lap timer.
+ *
+ * Automatically saves the initial GPS location as the Start Point when a track session begins
+ * (if no gate was pre-locked), aligns the Start/Finish line perpendicular to the vehicle's
+ * initial departure vector, and logs a new [LapRecord] with sub-second interpolation every
+ * time the vehicle passes the saved Start Point again.
  */
 class LapTimerEngine(
-    private val minLapDurationMs: Long = 10_000L,
+    private val minLapDurationMs: Long = 8_000L,
+    private val leaveStartZoneMeters: Double = 32.0,
+    private val proximityFallbackRadiusMeters: Double = 16.0,
 ) {
     private var isActive = false
     private var isSimulated = false
+    private var autoCaptureStartOnFirstFix = true
     private var gate: StartFinishGate? = null
     private var hasCrossedStartGate = false
+    private var hasLeftStartZone = false
 
     private var lapStartMs: Long = 0L
     private var currentLapNumber: Int = 0
     private var currentLapDistanceMeters: Double = 0.0
+    private var totalTrackDistanceMeters: Double = 0.0
     private var currentLapMaxSpeedKmh: Double = 0.0
     private var currentLapPeakG: Double = 0.0
 
@@ -43,7 +55,6 @@ class LapTimerEngine(
     private var bestSector2Ms: Long? = null
     private var bestSector3Ms: Long? = null
 
-    // Normalized distance (0..1) -> elapsed ms along personal best lap
     private var bestLapTimeCurve: List<Pair<Double, Long>> = emptyList()
     private val currentLapCurve = ArrayList<Pair<Double, Long>>()
 
@@ -57,18 +68,40 @@ class LapTimerEngine(
     private val laps = ArrayList<LapRecord>()
     private val circuitPoints = ArrayList<RoutePoint>()
 
-    fun startSession(simulated: Boolean) {
+    /**
+     * Starts a Petrolhead track session. When [autoCaptureStartPoint] is true (the default),
+     * the driver's initial GPS fix is automatically saved as the Start Point and Lap 1 begins immediately.
+     */
+    fun startSession(
+        simulated: Boolean,
+        autoCaptureStartPoint: Boolean = true,
+    ) {
         isActive = true
         isSimulated = simulated
+        autoCaptureStartOnFirstFix = autoCaptureStartPoint
+        if (autoCaptureStartPoint) {
+            gate = null
+        }
         hasCrossedStartGate = false
+        hasLeftStartZone = false
         currentLapNumber = 0
         currentLapDistanceMeters = 0.0
+        totalTrackDistanceMeters = 0.0
         currentLapMaxSpeedKmh = 0.0
         currentLapPeakG = 0.0
+        sessionMaxSpeedKmh = 0.0
         liveSector1Ms = null
         liveSector2Ms = null
         currentSpeedKmh = 0.0
         prevSample = null
+        laps.clear()
+        bestLapMs = null
+        lastLapMs = null
+        bestSector1Ms = null
+        bestSector2Ms = null
+        bestSector3Ms = null
+        referenceLapMeters = null
+        bestLapTimeCurve = emptyList()
         currentLapCurve.clear()
         circuitPoints.clear()
     }
@@ -80,49 +113,61 @@ class LapTimerEngine(
         prevSample = null
     }
 
+    /**
+     * Explicitly sets (or relocates) the Start Point and restarts Lap 1 timing if already active.
+     */
     fun setStartFinishGate(
         latitude: Double,
         longitude: Double,
         headingDegrees: Float,
         nowMs: Long,
-        gateWidthMeters: Double = 28.0,
+        gateWidthMeters: Double = 32.0,
+        isHeadingKnown: Boolean = true,
     ) {
         gate = StartFinishGate(
             latitude = latitude,
             longitude = longitude,
             headingDegrees = ((headingDegrees % 360f) + 360f) % 360f,
+            isHeadingAligned = isHeadingKnown,
             gateWidthMeters = gateWidthMeters,
             setAtTimestampMs = nowMs,
         )
-        // Reset active lap timing cleanly for the new gate
-        hasCrossedStartGate = false
-        currentLapNumber = 0
+        autoCaptureStartOnFirstFix = false
+        hasLeftStartZone = false
         currentLapDistanceMeters = 0.0
         liveSector1Ms = null
         liveSector2Ms = null
         referenceLapMeters = null
         bestLapTimeCurve = emptyList()
         currentLapCurve.clear()
+        if (isActive) {
+            hasCrossedStartGate = true
+            currentLapNumber = (laps.size + 1)
+            lapStartMs = nowMs
+            currentLapMaxSpeedKmh = currentSpeedKmh
+            currentLapPeakG = 0.0
+            currentLapCurve.add(0.0 to 0L)
+        } else {
+            hasCrossedStartGate = false
+            currentLapNumber = 0
+        }
     }
 
-    fun setGateFromLatestPosition(nowMs: Long): Boolean {
+    fun relocateStartPointToLatestFix(nowMs: Long): Boolean {
         val lat = latestLat ?: return false
         val lon = latestLon ?: return false
-        val heading = latestHeading ?: 0f
-        setStartFinishGate(lat, lon, heading, nowMs)
+        val heading = latestHeading
+        setStartFinishGate(
+            latitude = lat,
+            longitude = lon,
+            headingDegrees = heading ?: 0f,
+            nowMs = nowMs,
+            isHeadingKnown = heading != null,
+        )
         return true
     }
 
-    fun clearGate() {
-        gate = null
-        hasCrossedStartGate = false
-        currentLapNumber = 0
-        currentLapDistanceMeters = 0.0
-        liveSector1Ms = null
-        liveSector2Ms = null
-    }
-
-    fun resetLaps() {
+    fun resetLapsAndStartPoint(nowMs: Long = System.currentTimeMillis()) {
         laps.clear()
         bestLapMs = null
         lastLapMs = null
@@ -131,17 +176,39 @@ class LapTimerEngine(
         bestSector3Ms = null
         referenceLapMeters = null
         bestLapTimeCurve = emptyList()
-        hasCrossedStartGate = false
-        currentLapNumber = 0
-        currentLapDistanceMeters = 0.0
-        liveSector1Ms = null
-        liveSector2Ms = null
+        currentLapCurve.clear()
+        totalTrackDistanceMeters = 0.0
+        sessionMaxSpeedKmh = 0.0
+
+        val lat = latestLat
+        val lon = latestLon
+        if (isActive && lat != null && lon != null) {
+            setStartFinishGate(
+                latitude = lat,
+                longitude = lon,
+                headingDegrees = latestHeading ?: 0f,
+                nowMs = nowMs,
+                isHeadingKnown = latestHeading != null,
+            )
+        } else {
+            gate = null
+            autoCaptureStartOnFirstFix = true
+            hasCrossedStartGate = false
+            hasLeftStartZone = false
+            currentLapNumber = 0
+            currentLapDistanceMeters = 0.0
+        }
     }
 
     fun onGpsSample(
         sample: GpsSample,
         combinedG: Double = 0.0,
     ): Pair<TrackSessionSnapshot, GateCrossingEvent?> {
+        // Ignore very inaccurate initial fixes (>45m) while trying to lock a precise track start point
+        if (sample.accuracyMeters != null && sample.accuracyMeters > 45f && gate == null) {
+            return snapshot(sample.timestampMs) to null
+        }
+
         latestLat = sample.latitude
         latestLon = sample.longitude
 
@@ -157,7 +224,7 @@ class LapTimerEngine(
         currentSpeedKmh = derivedSpeed
         if (derivedSpeed > sessionMaxSpeedKmh) sessionMaxSpeedKmh = derivedSpeed
 
-        if (sample.bearingDegrees != null && derivedSpeed >= 2.0) {
+        if (sample.bearingDegrees != null && derivedSpeed >= 2.5) {
             latestHeading = sample.bearingDegrees
         } else if (prev != null) {
             val stepM = GeoMath.haversineMeters(prev.latitude, prev.longitude, sample.latitude, sample.longitude)
@@ -171,34 +238,91 @@ class LapTimerEngine(
             return snapshot(sample.timestampMs) to null
         }
 
-        if (circuitPoints.size >= 900) {
-            circuitPoints.removeAt(0)
-        }
-        circuitPoints.add(
-            RoutePoint(
+        // 1. Auto-save the first valid GPS fix as the Start Point and begin Lap 1 immediately!
+        if (gate == null && autoCaptureStartOnFirstFix) {
+            val hasInitialBearing = sample.bearingDegrees != null && derivedSpeed >= 4.0
+            gate = StartFinishGate(
                 latitude = sample.latitude,
                 longitude = sample.longitude,
-                speedKmh = derivedSpeed,
-                timestampMs = sample.timestampMs,
-                isTrafficStop = derivedSpeed < 3.0,
-                combinedG = combinedG,
+                headingDegrees = if (hasInitialBearing) sample.bearingDegrees!! else 0f,
+                isHeadingAligned = hasInitialBearing,
+                gateWidthMeters = 32.0,
+                setAtTimestampMs = sample.timestampMs,
             )
-        )
+            hasCrossedStartGate = true
+            hasLeftStartZone = false
+            currentLapNumber = 1
+            lapStartMs = sample.timestampMs
+            currentLapDistanceMeters = 0.0
+            currentLapMaxSpeedKmh = derivedSpeed
+            currentLapPeakG = combinedG
+            liveSector1Ms = null
+            liveSector2Ms = null
+            currentLapCurve.clear()
+            currentLapCurve.add(0.0 to 0L)
+
+            appendCircuitPoint(sample, derivedSpeed, combinedG)
+            prevSample = sample
+            return snapshot(sample.timestampMs) to null
+        }
+
+        appendCircuitPoint(sample, derivedSpeed, combinedG)
 
         var crossingEvent: GateCrossingEvent? = null
-        val activeGate = gate
+        val currentGate = gate
 
-        if (prev != null && sample.timestampMs > prev.timestampMs) {
+        if (currentGate != null) {
+            val distFromGateMeters = GeoMath.haversineMeters(
+                currentGate.latitude,
+                currentGate.longitude,
+                sample.latitude,
+                sample.longitude,
+            )
+
+            // Refine gate forward heading from actual departure trajectory once 10m+ out of the start point
+            if (!currentGate.isHeadingAligned && distFromGateMeters >= 10.0) {
+                val departureBearing = GeoMath.bearingDegrees(
+                    currentGate.latitude,
+                    currentGate.longitude,
+                    sample.latitude,
+                    sample.longitude,
+                )
+                gate = currentGate.copy(
+                    headingDegrees = departureBearing,
+                    isHeadingAligned = true,
+                )
+            }
+
+            if (hasCrossedStartGate && distFromGateMeters >= leaveStartZoneMeters) {
+                hasLeftStartZone = true
+            }
+        }
+
+        val activeGate = gate
+        if (prev != null && activeGate != null && sample.timestampMs > prev.timestampMs) {
             val stepMeters = GeoMath.haversineMeters(
                 prev.latitude,
                 prev.longitude,
                 sample.latitude,
                 sample.longitude,
             )
+            if (stepMeters in 0.2..280.0) {
+                totalTrackDistanceMeters += stepMeters
+            }
 
-            // Check 2D line-segment intersection with the Start/Finish gate
-            val crossingFraction = if (activeGate != null && stepMeters in 0.5..250.0) {
+            // Detect crossing: either 2D perpendicular gate intersection OR closest-approach pass within radius
+            val crossingFraction = if (stepMeters in 0.5..260.0) {
                 detectGateIntersectionFraction(activeGate, prev, sample)
+                    ?: if (hasLeftStartZone) {
+                        detectProximityPassFraction(
+                            gate = activeGate,
+                            p1 = prev,
+                            p2 = sample,
+                            radiusMeters = proximityFallbackRadiusMeters,
+                        )
+                    } else {
+                        null
+                    }
             } else {
                 null
             }
@@ -208,8 +332,9 @@ class LapTimerEngine(
                     (crossingFraction * (sample.timestampMs - prev.timestampMs)).toLong()
 
                 if (!hasCrossedStartGate) {
-                    // Initial crossing starts Lap 1!
+                    // Pre-placed gate crossed for the first time -> starts Lap 1!
                     hasCrossedStartGate = true
+                    hasLeftStartZone = false
                     currentLapNumber = 1
                     lapStartMs = crossMs
                     currentLapDistanceMeters = stepMeters * (1.0 - crossingFraction)
@@ -220,8 +345,8 @@ class LapTimerEngine(
                     currentLapCurve.clear()
                     currentLapCurve.add(0.0 to 0L)
                     crossingEvent = GateCrossingEvent(completedLap = null, isNewPersonalBest = false)
-                } else if (crossMs - lapStartMs >= minLapDurationMs) {
-                    // Completed a full timed lap!
+                } else if (hasLeftStartZone && crossMs - lapStartMs >= minLapDurationMs) {
+                    // Passed the saved Start Point again after driving a lap -> record completed lap!
                     val lapDurationMs = crossMs - lapStartMs
                     val totalLapMeters = currentLapDistanceMeters + (stepMeters * crossingFraction)
                     val totalLapKm = totalLapMeters / 1000.0
@@ -239,7 +364,6 @@ class LapTimerEngine(
 
                     if (isPb) {
                         bestLapMs = lapDurationMs
-                        // Normalize recorded distance curve to 0..1 for live delta on subsequent laps
                         val denom = totalLapMeters.coerceAtLeast(10.0)
                         val normalized = ArrayList<Pair<Double, Long>>(currentLapCurve.size + 1)
                         for ((distM, elapsed) in currentLapCurve) {
@@ -278,9 +402,10 @@ class LapTimerEngine(
                     )
                     laps.add(0, completed)
 
-                    // Immediately roll over into next lap
+                    // Roll immediately into the next lap
                     currentLapNumber++
                     lapStartMs = crossMs
+                    hasLeftStartZone = false
                     currentLapDistanceMeters = stepMeters * (1.0 - crossingFraction)
                     currentLapMaxSpeedKmh = derivedSpeed
                     currentLapPeakG = combinedG
@@ -299,6 +424,22 @@ class LapTimerEngine(
 
         prevSample = sample
         return snapshot(sample.timestampMs) to crossingEvent
+    }
+
+    private fun appendCircuitPoint(sample: GpsSample, speedKmh: Double, combinedG: Double) {
+        if (circuitPoints.size >= 900) {
+            circuitPoints.removeAt(0)
+        }
+        circuitPoints.add(
+            RoutePoint(
+                latitude = sample.latitude,
+                longitude = sample.longitude,
+                speedKmh = speedKmh,
+                timestampMs = sample.timestampMs,
+                isTrafficStop = false,
+                combinedG = combinedG,
+            )
+        )
     }
 
     private fun accumulateCurrentLapProgress(
@@ -355,11 +496,13 @@ class LapTimerEngine(
         return TrackSessionSnapshot(
             isActive = isActive,
             isSimulated = isSimulated,
+            waitingForGpsStartPoint = isActive && gate == null,
             gate = gate,
             hasCrossedStartGate = hasCrossedStartGate,
             currentLapNumber = currentLapNumber,
             currentLapElapsedMs = elapsed,
             currentLapDistanceKm = currentLapDistanceMeters / 1000.0,
+            totalTrackDistanceKm = totalTrackDistanceMeters / 1000.0,
             liveDeltaMs = liveDelta,
             currentSector = sector,
             liveSector1Ms = liveSector1Ms,
@@ -398,11 +541,6 @@ class LapTimerEngine(
     }
 
     companion object {
-        /**
-         * Projects [p1] and [p2] onto local East-North meters relative to [gate] and returns
-         * the fractional crossing point `t in 0.0..1.0` if the trajectory crosses the gate
-         * segment in the gate's forward heading direction.
-         */
         fun detectGateIntersectionFraction(
             gate: StartFinishGate,
             p1: GpsSample,
@@ -416,20 +554,20 @@ class LapTimerEngine(
             val x2 = (p2.longitude - gate.longitude) * metersPerDegLon
             val y2 = (p2.latitude - gate.latitude) * metersPerDegLat
 
-            // Heading 0° = North (+Y), 90° = East (+X)
             val rad = Math.toRadians(gate.headingDegrees.toDouble())
             val fwdX = sin(rad)
             val fwdY = cos(rad)
 
             val moveX = x2 - x1
             val moveY = y2 - y1
-            val moveLen = kotlin.math.hypot(moveX, moveY)
+            val moveLen = hypot(moveX, moveY)
             if (moveLen < 0.25) return null
-            // Require crossing within ~70 degrees of the gate's forward heading direction
-            val cosHeading = (moveX * fwdX + moveY * fwdY) / moveLen
-            if (cosHeading < 0.35) return null
 
-            // Gate line runs perpendicular to forward vector: (-perp * halfW) -> (+perp * halfW)
+            if (gate.isHeadingAligned) {
+                val cosHeading = (moveX * fwdX + moveY * fwdY) / moveLen
+                if (cosHeading < 0.30) return null
+            }
+
             val halfW = gate.gateWidthMeters / 2.0
             val perpX = cos(rad)
             val perpY = -sin(rad)
@@ -445,7 +583,7 @@ class LapTimerEngine(
             val sy = gy2 - gy1
 
             val rCrossS = rx * sy - ry * sx
-            if (kotlin.math.abs(rCrossS) < 1e-7) return null
+            if (abs(rCrossS) < 1e-7) return null
 
             val qpx = gx1 - x1
             val qpy = gy1 - y1
@@ -454,33 +592,72 @@ class LapTimerEngine(
 
             return if (t in 0.0..1.0 && u in 0.0..1.0) t else null
         }
+
+        /**
+         * Fallback detector when passing within [radiusMeters] of the saved Start Point
+         * (e.g., if the start point was captured on a curved track section). Triggers at the
+         * step where the vehicle crosses the perpendicular plane (`dot(pos, fwd) == 0`) within radius.
+         */
+        fun detectProximityPassFraction(
+            gate: StartFinishGate,
+            p1: GpsSample,
+            p2: GpsSample,
+            radiusMeters: Double,
+        ): Double? {
+            val metersPerDegLat = 111_320.0
+            val metersPerDegLon = 111_320.0 * cos(Math.toRadians(gate.latitude)).coerceAtLeast(0.1)
+
+            val x1 = (p1.longitude - gate.longitude) * metersPerDegLon
+            val y1 = (p1.latitude - gate.latitude) * metersPerDegLat
+            val x2 = (p2.longitude - gate.longitude) * metersPerDegLon
+            val y2 = (p2.latitude - gate.latitude) * metersPerDegLat
+
+            val dx = x2 - x1
+            val dy = y2 - y1
+            val segLenSq = dx * dx + dy * dy
+            if (segLenSq < 0.05) return null
+
+            // Closest approach parameter t along p1 -> p2 to origin (0,0)
+            val tClosest = (-(x1 * dx + y1 * dy) / segLenSq).coerceIn(0.0, 1.0)
+            val cx = x1 + tClosest * dx
+            val cy = y1 + tClosest * dy
+            if (hypot(cx, cy) > radiusMeters) return null
+
+            if (gate.isHeadingAligned) {
+                val rad = Math.toRadians(gate.headingDegrees.toDouble())
+                val fwdX = sin(rad)
+                val fwdY = cos(rad)
+                val proj1 = x1 * fwdX + y1 * fwdY
+                val proj2 = x2 * fwdX + y2 * fwdY
+                // Must cross from behind start point (proj1 <= 0) to ahead of start point (proj2 > 0)
+                if (proj1 <= 0.0 && proj2 > 0.0) {
+                    return (-proj1 / (proj2 - proj1).coerceAtLeast(0.01)).coerceIn(0.0, 1.0)
+                }
+                return null
+            }
+
+            // If heading wasn't aligned yet, trigger when p2 starts moving away after entering radius
+            val d1 = hypot(x1, y1)
+            val d2 = hypot(x2, y2)
+            return if (d1 <= radiusMeters && d2 > d1) tClosest else null
+        }
     }
 }
 
 /**
- * Closed-loop GP circuit simulator (~1.1 km technical loop, ~26s laps) producing realistic
- * 5 Hz GPS fixes plus lateral & braking G-forces so Track Mode can be tested live anywhere.
+ * Closed-loop GP circuit simulator (~1.1 km technical loop, ~24s laps) starting right at the
+ * Start Point (phase = 0.0) so the very first simulated GPS fix is saved as the Start Point,
+ * and every subsequent pass logs a new lap time!
  */
 class CircuitTrackSimulator(
     private val centerLat: Double = 40.9517,
-    private val centerLon: Double = 29.4050, // Istanbul Park inspired coordinates!
+    private val centerLon: Double = 29.4050,
 ) {
-    private var lapPhaseRad: Double = -0.18 // Starts just before Start/Finish gate!
+    private var lapPhaseRad: Double = 0.0
+    private var isFirstSample: Boolean = true
     private var completedLoops: Int = 0
-    private var prevSpeedMps: Double = 28.0
+    private var prevSpeedMps: Double = 0.5
     private var prevBearingDeg: Float = 0f
-
-    val defaultStartGate: StartFinishGate by lazy {
-        val (lat, lon) = pointAtPhase(0.0)
-        val (latAhead, lonAhead) = pointAtPhase(0.04)
-        val heading = GeoMath.bearingDegrees(lat, lon, latAhead, lonAhead)
-        StartFinishGate(
-            latitude = lat,
-            longitude = lon,
-            headingDegrees = heading,
-            gateWidthMeters = 32.0,
-        )
-    }
 
     data class CircuitSimTick(
         val sample: GpsSample,
@@ -489,19 +666,40 @@ class CircuitTrackSimulator(
     )
 
     fun nextTick(nowMs: Long, dtSec: Double = 0.25): CircuitSimTick {
+        if (isFirstSample) {
+            isFirstSample = false
+            val (lat0, lon0) = pointAtPhase(0.0)
+            val (latAhead, lonAhead) = pointAtPhase(0.03)
+            val initialBearing = GeoMath.bearingDegrees(lat0, lon0, latAhead, lonAhead)
+            prevBearingDeg = initialBearing
+            prevSpeedMps = 0.4
+            return CircuitSimTick(
+                sample = GpsSample(
+                    latitude = lat0,
+                    longitude = lon0,
+                    timestampMs = nowMs,
+                    reportedSpeedMps = 0.4f,
+                    accuracyMeters = 3.0f,
+                    altitudeMeters = 125.0,
+                    bearingDegrees = initialBearing,
+                ),
+                lateralG = 0.0,
+                longitudinalG = 0.0,
+            )
+        }
+
         val (lat0, lon0) = pointAtPhase(lapPhaseRad)
 
-        // Vary speed realistically around the circuit: fast main straight, hard braking into T1/T3, quick S-bends
-        // Each subsequent lap is slightly sharper (+1.5%) so the driver sees Purple Personal Best deltas!
-        val paceBoost = (1.0 + (completedLoops.coerceAtMost(4) * 0.018))
-        val targetKmh = ((116.0 + 48.0 * cos(lapPhaseRad) + 22.0 * sin(2.0 * lapPhaseRad)) * paceBoost)
-            .coerceIn(48.0, 184.0)
+        val paceBoost = 1.0 + (completedLoops.coerceAtMost(4) * 0.02)
+        val targetKmh = ((122.0 + 48.0 * cos(lapPhaseRad) + 22.0 * sin(2.0 * lapPhaseRad)) * paceBoost)
+            .coerceIn(52.0, 188.0)
         val targetMps = targetKmh / 3.6
-        val speedMps = prevSpeedMps + 0.38 * (targetMps - prevSpeedMps)
+        // Standing launch acceleration from rest on Lap 1!
+        val accelAlpha = if (prevSpeedMps < 28.0 && completedLoops == 0) 0.22 else 0.38
+        val speedMps = prevSpeedMps + accelAlpha * (targetMps - prevSpeedMps)
 
-        // Circuit circumference ~ 1,120 meters -> angular step = distance / effectiveRadius
         val stepMeters = speedMps * dtSec
-        val nextPhase = lapPhaseRad + (stepMeters / 178.0)
+        val nextPhase = lapPhaseRad + (stepMeters / 172.0)
         if (lapPhaseRad < 2.0 * PI && nextPhase >= 2.0 * PI) {
             completedLoops++
         }
@@ -536,9 +734,8 @@ class CircuitTrackSimulator(
     }
 
     private fun pointAtPhase(theta: Double): Pair<Double, Double> {
-        // Technical GP figure-contour in meters around center
-        val eastMeters = 210.0 * sin(theta) + 48.0 * sin(2.0 * theta)
-        val northMeters = 145.0 * cos(theta) - 36.0 * cos(3.0 * theta)
+        val eastMeters = 205.0 * sin(theta) + 46.0 * sin(2.0 * theta)
+        val northMeters = 140.0 * cos(theta) - 34.0 * cos(3.0 * theta)
         val dLat = northMeters / 111_320.0
         val dLon = eastMeters / (111_320.0 * cos(Math.toRadians(centerLat)))
         return (centerLat + dLat) to (centerLon + dLon)

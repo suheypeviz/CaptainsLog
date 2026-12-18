@@ -95,7 +95,6 @@ object TripExporter {
         sb.appendLine("EcoScore,${trip.ecoScore}")
         sb.appendLine(String.format(Locale.US, "CoastingDistanceKm,%.3f", trip.coastingDistanceKm))
         sb.appendLine(String.format(Locale.US, "MaxCombinedG,%.2f", trip.maxCombinedG))
-        sb.appendLine("PeakEstimatedHp,${trip.peakEstimatedHp}")
         sb.appendLine("CompletedLaps,${trip.completedLapsCount}")
         sb.appendLine()
         sb.appendLine("timestamp_utc,latitude,longitude,speed_kmh,in_traffic,overspeed,coasting,combined_g")

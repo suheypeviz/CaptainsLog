@@ -91,7 +91,7 @@ object GeoMath {
 
 /**
  * Deterministic, pure-Kotlin telemetry accumulator combining core drive/traffic stats,
- * hypermiling DFCO & eco analysis, and petrolhead performance benchmarks.
+ * hypermiling DFCO & eco analysis, and acceleration/braking benchmarks.
  */
 class DriveMetricsAccumulator(
     private val maxAcceptedAccuracyMeters: Float = 48f,
@@ -334,7 +334,6 @@ class DriveMetricsAccumulator(
         val (perfSnap, completed0To100) = performanceEngine.onSpeedSample(
             speedKmh = effectiveSpeedKmh,
             timestampMs = sample.timestampMs,
-            vehicleMassKg = settings.vehicleMassKg,
         )
         if (completed0To100 && perfSnap.best0To100Sec != null) {
             recordEvent(
@@ -473,7 +472,6 @@ class DriveMetricsAccumulator(
             ecoScore = snap.hypermiling.ecoScore,
             coastingDistanceKm = snap.hypermiling.coastingDistanceKm,
             maxCombinedG = max(sessionMaxCombinedG, gForce.maxCombinedG),
-            peakEstimatedHp = snap.performance.peakEstimatedHp,
             best0To100Sec = snap.performance.best0To100Sec,
             completedLapsCount = completedLapsCount,
             bestLapMs = bestLapMs,

@@ -89,7 +89,6 @@ class TripDatabaseHelper(context: Context) :
                 eco_score INTEGER NOT NULL DEFAULT 88,
                 coasting_km REAL NOT NULL DEFAULT 0.0,
                 max_g REAL NOT NULL DEFAULT 0.0,
-                peak_hp INTEGER NOT NULL DEFAULT 0,
                 best_0_100_s REAL,
                 completed_laps INTEGER NOT NULL DEFAULT 0,
                 best_lap_ms INTEGER,
@@ -109,7 +108,6 @@ class TripDatabaseHelper(context: Context) :
             runCatching { db.execSQL("ALTER TABLE $TABLE_TRIPS ADD COLUMN eco_score INTEGER NOT NULL DEFAULT 88") }
             runCatching { db.execSQL("ALTER TABLE $TABLE_TRIPS ADD COLUMN coasting_km REAL NOT NULL DEFAULT 0.0") }
             runCatching { db.execSQL("ALTER TABLE $TABLE_TRIPS ADD COLUMN max_g REAL NOT NULL DEFAULT 0.0") }
-            runCatching { db.execSQL("ALTER TABLE $TABLE_TRIPS ADD COLUMN peak_hp INTEGER NOT NULL DEFAULT 0") }
             runCatching { db.execSQL("ALTER TABLE $TABLE_TRIPS ADD COLUMN best_0_100_s REAL") }
             runCatching { db.execSQL("ALTER TABLE $TABLE_TRIPS ADD COLUMN completed_laps INTEGER NOT NULL DEFAULT 0") }
             runCatching { db.execSQL("ALTER TABLE $TABLE_TRIPS ADD COLUMN best_lap_ms INTEGER") }
@@ -156,7 +154,6 @@ class TripDatabaseHelper(context: Context) :
             put("eco_score", trip.ecoScore)
             put("coasting_km", trip.coastingDistanceKm)
             put("max_g", trip.maxCombinedG)
-            put("peak_hp", trip.peakEstimatedHp)
             if (trip.best0To100Sec != null) put("best_0_100_s", trip.best0To100Sec) else putNull("best_0_100_s")
             put("completed_laps", trip.completedLapsCount)
             if (trip.bestLapMs != null) put("best_lap_ms", trip.bestLapMs) else putNull("best_lap_ms")
@@ -239,7 +236,6 @@ class TripDatabaseHelper(context: Context) :
             ecoScore = getIntOrDefault("eco_score", 88),
             coastingDistanceKm = getDoubleOrDefault("coasting_km", 0.0),
             maxCombinedG = getDoubleOrDefault("max_g", 0.0),
-            peakEstimatedHp = getIntOrDefault("peak_hp", 0),
             best0To100Sec = getDoubleOrNull("best_0_100_s"),
             completedLapsCount = getIntOrDefault("completed_laps", 0),
             bestLapMs = getLongOrNull("best_lap_ms"),

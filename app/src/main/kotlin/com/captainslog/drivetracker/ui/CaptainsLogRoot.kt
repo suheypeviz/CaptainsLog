@@ -29,7 +29,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -142,6 +141,19 @@ fun CaptainsLogRoot(
                 }
             }
 
+            // Selecting Petrolhead mode switches to the Petrolhead screen & automatically arms GPS Start Point capture
+            val selectPetrolheadMode = {
+                currentTab = 1
+                if (!trackSnapshot.isActive) {
+                    if (viewModel.hasLocationPermission()) {
+                        permissionDeniedNotice = false
+                        viewModel.onSelectPetrolheadMode()
+                    } else {
+                        launchPermissions(true)
+                    }
+                }
+            }
+
             Scaffold(
                 modifier = modifier.fillMaxSize(),
                 containerColor = palette.background,
@@ -180,7 +192,7 @@ fun CaptainsLogRoot(
 
                             NavigationBarItem(
                                 selected = currentTab == 1,
-                                onClick = { currentTab = 1 },
+                                onClick = selectPetrolheadMode,
                                 colors = navColors,
                                 icon = {
                                     BadgedBox(
@@ -190,10 +202,10 @@ fun CaptainsLogRoot(
                                             }
                                         }
                                     ) {
-                                        Icon(CockpitIcons.TrackFlag, contentDescription = strings.navTrack)
+                                        Icon(CockpitIcons.TrackFlag, contentDescription = strings.navPetrolhead)
                                     }
                                 },
-                                label = { Text(strings.navTrack) },
+                                label = { Text(strings.navPetrolhead) },
                             )
 
                             NavigationBarItem(
@@ -264,6 +276,7 @@ fun CaptainsLogRoot(
                             onFinishDrive = { title, category ->
                                 viewModel.finishDrive(title, category)
                             },
+                            onSwitchToPetrolheadMode = selectPetrolheadMode,
                             onInspectCompletedTrip = { trip ->
                                 viewModel.dismissCompletedBanner()
                                 viewModel.openTripDetail(trip.id)
@@ -275,20 +288,20 @@ fun CaptainsLogRoot(
                             trackSnapshot = trackSnapshot,
                             gForce = gForce,
                             performance = liveSnapshot.performance,
+                            permissionDeniedNotice = permissionDeniedNotice,
                             onStartGpsTrack = requestOrStartGpsTrack,
                             onStartSimulatedCircuit = {
                                 permissionDeniedNotice = false
                                 viewModel.startSimulatedTrackSession()
                             },
                             onStopTrackSession = viewModel::stopTrackSession,
-                            onSetStartGateHere = {
-                                if (!viewModel.setTrackStartGateHere() && !viewModel.hasLocationPermission()) {
+                            onRelocateStartPointHere = {
+                                if (!viewModel.relocateTrackStartPointHere() && !viewModel.hasLocationPermission()) {
                                     launchPermissions(true)
                                 }
                             },
-                            onClearGate = viewModel::clearTrackGate,
                             onCalibrateGMeter = viewModel::calibrateGMeter,
-                            onResetRunsAndLaps = viewModel::resetTrackLaps,
+                            onResetSession = viewModel::resetTrackSession,
                         )
 
                         2 -> TripHistoryScreen(

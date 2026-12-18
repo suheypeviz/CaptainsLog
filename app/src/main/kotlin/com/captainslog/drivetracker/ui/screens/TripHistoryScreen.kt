@@ -227,7 +227,8 @@ fun TripSummaryCard(
 ) {
     val palette = CockpitTheme.palette
     val strings = appStrings()
-    val catColor = if (trip.category == TripCategory.TRACK_DAY) palette.purple else palette.primaryAccent
+    val isTrackDay = trip.category == TripCategory.TRACK_DAY
+    val catColor = if (isTrackDay) palette.purple else palette.primaryAccent
 
     Surface(
         shape = RoundedCornerShape(20.dp),
@@ -276,7 +277,7 @@ fun TripSummaryCard(
                                     color = palette.purple,
                                 )
                             }
-                        } else if (trip.trafficSharePercent >= 25) {
+                        } else if (!isTrackDay && trip.trafficSharePercent >= 25) {
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
@@ -311,37 +312,69 @@ fun TripSummaryCard(
                         color = catColor,
                     )
                     Text(
-                        text = "Smooth ${trip.smoothnessScore} • Eco ${trip.ecoScore}",
+                        text = if (isTrackDay) {
+                            "${strings.bestLapLabel} ${DriveFormatters.formatLapTime(trip.bestLapMs)}"
+                        } else {
+                            "Smooth ${trip.smoothnessScore} • Eco ${trip.ecoScore}"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = palette.emerald,
+                        color = if (isTrackDay) palette.purple else palette.emerald,
                     )
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                MiniStatColumn(
-                    label = strings.actualDriveTime,
-                    value = DriveFormatters.formatDurationCompact(trip.activeDriveDurationMs),
-                    color = palette.emerald,
-                )
-                MiniStatColumn(
-                    label = strings.timeInTraffic,
-                    value = "${DriveFormatters.formatDurationCompact(trip.trafficStoppedDurationMs)} (${trip.trafficStopCount})",
-                    color = palette.amber,
-                )
-                MiniStatColumn(
-                    label = "Avg / Max",
-                    value = "${DriveFormatters.formatSpeedWhole(trip.movingAvgSpeedKmh)} / ${DriveFormatters.formatSpeedWhole(trip.maxSpeedKmh)} km/h",
-                    color = palette.textPrimary,
-                )
-                MiniStatColumn(
-                    label = "Peak G",
-                    value = DriveFormatters.formatG(trip.maxCombinedG),
-                    color = palette.purple,
-                )
+            if (isTrackDay) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    MiniStatColumn(
+                        label = strings.bestLapLabel,
+                        value = DriveFormatters.formatLapTime(trip.bestLapMs),
+                        color = palette.purple,
+                    )
+                    MiniStatColumn(
+                        label = strings.run0To100,
+                        value = DriveFormatters.formatBenchmarkSec(trip.best0To100Sec),
+                        color = palette.emerald,
+                    )
+                    MiniStatColumn(
+                        label = strings.sessionTopSpeedLabel,
+                        value = "${DriveFormatters.formatSpeedWhole(trip.maxSpeedKmh)} km/h",
+                        color = palette.textPrimary,
+                    )
+                    MiniStatColumn(
+                        label = strings.peakGLabel,
+                        value = DriveFormatters.formatG(trip.maxCombinedG),
+                        color = palette.purple,
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    MiniStatColumn(
+                        label = strings.actualDriveTime,
+                        value = DriveFormatters.formatDurationCompact(trip.activeDriveDurationMs),
+                        color = palette.emerald,
+                    )
+                    MiniStatColumn(
+                        label = strings.timeInTraffic,
+                        value = "${DriveFormatters.formatDurationCompact(trip.trafficStoppedDurationMs)} (${trip.trafficStopCount})",
+                        color = palette.amber,
+                    )
+                    MiniStatColumn(
+                        label = "Avg / Max",
+                        value = "${DriveFormatters.formatSpeedWhole(trip.movingAvgSpeedKmh)} / ${DriveFormatters.formatSpeedWhole(trip.maxSpeedKmh)} km/h",
+                        color = palette.textPrimary,
+                    )
+                    MiniStatColumn(
+                        label = strings.peakGLabel,
+                        value = DriveFormatters.formatG(trip.maxCombinedG),
+                        color = palette.purple,
+                    )
+                }
             }
         }
     }
@@ -382,6 +415,7 @@ fun TripDetailBottomSheet(
 ) {
     val palette = CockpitTheme.palette
     val strings = appStrings()
+    val isTrackDay = trip.category == TripCategory.TRACK_DAY
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showEditDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -406,7 +440,7 @@ fun TripDetailBottomSheet(
                     Text(
                         text = "${strings.categoryLabel(trip.category).uppercase(Locale.getDefault())} • ${DriveFormatters.formatDateTime(trip.startTimeMs)}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = palette.primaryAccent,
+                        color = if (isTrackDay) palette.purple else palette.primaryAccent,
                     )
                     Text(
                         text = trip.title,
@@ -428,20 +462,25 @@ fun TripDetailBottomSheet(
                 }
             }
 
-            RoutePathCanvas(points = trip.routePoints)
+            RoutePathCanvas(
+                points = trip.routePoints,
+                trackModeOnly = isTrackDay,
+            )
 
             SpeedTimelineChart(
                 points = trip.routePoints,
                 speedLimitKmh = settings.speedLimitAlertKmh,
             )
 
-            DriveVsTrafficCard(
-                activeDriveMs = trip.activeDriveDurationMs,
-                trafficStoppedMs = trip.trafficStoppedDurationMs,
-                trafficSharePercent = trip.trafficSharePercent,
-                trafficStopCount = trip.trafficStopCount,
-                trafficThresholdKmh = settings.trafficThresholdKmh,
-            )
+            if (!isTrackDay) {
+                DriveVsTrafficCard(
+                    activeDriveMs = trip.activeDriveDurationMs,
+                    trafficStoppedMs = trip.trafficStoppedDurationMs,
+                    trafficSharePercent = trip.trafficSharePercent,
+                    trafficStopCount = trip.trafficStopCount,
+                    trafficThresholdKmh = settings.trafficThresholdKmh,
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -490,7 +529,7 @@ fun TripDetailBottomSheet(
                 TelemetryMetricTile(
                     label = strings.peakGLabel,
                     value = DriveFormatters.formatG(trip.maxCombinedG),
-                    subValue = "${trip.peakEstimatedHp} HP • 0–100: ${DriveFormatters.formatBenchmarkSec(trip.best0To100Sec)}",
+                    subValue = "0–100: ${DriveFormatters.formatBenchmarkSec(trip.best0To100Sec)}",
                     accent = palette.purple,
                     modifier = Modifier.weight(1f),
                 )

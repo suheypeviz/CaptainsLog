@@ -38,7 +38,6 @@ class DriveSettingsRepository(context: Context) : SettingsStore {
             .putBoolean(KEY_ENABLE_ALERT_SOUND, next.enableSpeedAlertSound)
             .putFloat(KEY_FUEL_PER_100, next.fuelLitersPer100Km.toFloat())
             .putFloat(KEY_IDLE_FUEL_HR, next.idleFuelLitersPerHour.toFloat())
-            .putFloat(KEY_VEHICLE_MASS_KG, next.vehicleMassKg.toFloat())
             .putBoolean(KEY_KEEP_SCREEN_ON, next.keepScreenOnDuringDrive)
             .apply()
         _settings.value = next
@@ -56,7 +55,6 @@ class DriveSettingsRepository(context: Context) : SettingsStore {
             enableSpeedAlertSound = prefs.getBoolean(KEY_ENABLE_ALERT_SOUND, true),
             fuelLitersPer100Km = prefs.getFloat(KEY_FUEL_PER_100, 7.2f).toDouble(),
             idleFuelLitersPerHour = prefs.getFloat(KEY_IDLE_FUEL_HR, 0.85f).toDouble(),
-            vehicleMassKg = prefs.getFloat(KEY_VEHICLE_MASS_KG, 1450.0f).toDouble(),
             keepScreenOnDuringDrive = prefs.getBoolean(KEY_KEEP_SCREEN_ON, true),
         )
     }
@@ -70,7 +68,6 @@ class DriveSettingsRepository(context: Context) : SettingsStore {
         private const val KEY_ENABLE_ALERT_SOUND = "enable_speed_alert_sound"
         private const val KEY_FUEL_PER_100 = "fuel_l_per_100km"
         private const val KEY_IDLE_FUEL_HR = "idle_fuel_l_per_hr"
-        private const val KEY_VEHICLE_MASS_KG = "vehicle_mass_kg"
         private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
     }
 }

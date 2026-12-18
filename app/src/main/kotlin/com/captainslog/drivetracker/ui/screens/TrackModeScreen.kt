@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -40,7 +41,7 @@ import com.captainslog.drivetracker.model.ThemeMode
 import com.captainslog.drivetracker.model.TrackSessionSnapshot
 import com.captainslog.drivetracker.tracking.GeoMath
 import com.captainslog.drivetracker.ui.components.CockpitIcons
-import com.captainslog.drivetracker.ui.components.GMeterBullseyeCanvas
+import com.captainslog.drivetracker.ui.components.GMeterCircleGraph
 import com.captainslog.drivetracker.ui.components.RoutePathCanvas
 import com.captainslog.drivetracker.ui.i18n.appStrings
 import com.captainslog.drivetracker.ui.theme.CaptainsLogTheme
@@ -48,18 +49,26 @@ import com.captainslog.drivetracker.ui.theme.CockpitTheme
 import com.captainslog.drivetracker.ui.util.DriveFormatters
 import java.util.Locale
 
+/**
+ * Dedicated track-only Petrolhead telemetry screen.
+ *
+ * - Automatically saves the driver's initial GPS location as the Start Point upon entering
+ *   Petrolhead mode, and logs a new lap time every time the driver passes that Start Point again.
+ * - Features a live circular G-Meter graph, live lap stopwatch, lap-by-lap history, track speed/distance,
+ *   and acceleration/braking sprints — with zero road traffic time or actual road drive time.
+ */
 @Composable
 fun TrackModeScreen(
     trackSnapshot: TrackSessionSnapshot,
     gForce: GForceSnapshot,
     performance: PerformanceBenchmarks,
+    permissionDeniedNotice: Boolean = false,
     onStartGpsTrack: () -> Unit,
     onStartSimulatedCircuit: () -> Unit,
     onStopTrackSession: () -> Unit,
-    onSetStartGateHere: () -> Unit,
-    onClearGate: () -> Unit,
+    onRelocateStartPointHere: () -> Unit,
     onCalibrateGMeter: () -> Unit,
-    onResetRunsAndLaps: () -> Unit,
+    onResetSession: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = CockpitTheme.palette
@@ -73,7 +82,7 @@ fun TrackModeScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Header + Active Speed Pill
+        // Header + Live Speed Badge
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -81,12 +90,12 @@ fun TrackModeScreen(
         ) {
             Column {
                 Text(
-                    text = strings.trackHeaderTag,
+                    text = strings.petrolheadHeaderTag,
                     style = MaterialTheme.typography.labelSmall,
                     color = palette.purple,
                 )
                 Text(
-                    text = strings.trackTitle,
+                    text = strings.petrolheadTitle,
                     style = MaterialTheme.typography.titleLarge,
                     color = palette.textPrimary,
                 )
@@ -96,7 +105,7 @@ fun TrackModeScreen(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .background(palette.purple.copy(alpha = 0.14f))
-                    .border(1.dp, palette.purple.copy(alpha = 0.45f), RoundedCornerShape(50))
+                    .border(1.dp, palette.purple.copy(alpha = 0.48f), RoundedCornerShape(50))
                     .padding(horizontal = 14.dp, vertical = 6.dp),
             ) {
                 Text(
@@ -108,7 +117,15 @@ fun TrackModeScreen(
             }
         }
 
-        // Session Start / Simulate / Stop Controls
+        if (permissionDeniedNotice) {
+            StatusBannerCard(
+                accent = palette.amber,
+                title = strings.permRequiredTitle,
+                subtitle = strings.permRequiredSubtitle,
+            )
+        }
+
+        // Session Controls: Start GPS Track | Simulate Track | End Track Session
         if (!trackSnapshot.isActive) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -127,7 +144,7 @@ fun TrackModeScreen(
                 ) {
                     Icon(CockpitIcons.TrackFlag, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(strings.btnStartTrackSession, fontWeight = FontWeight.Bold)
+                    Text(strings.btnStartGpsTrack, fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(
                     onClick = onStartSimulatedCircuit,
@@ -142,105 +159,141 @@ fun TrackModeScreen(
                 }
             }
         } else {
-            Button(
-                onClick = onStopTrackSession,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = palette.crimson,
-                    contentColor = Color.White,
-                ),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(CockpitIcons.StopFlag, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(strings.btnStopTrack, fontWeight = FontWeight.Bold)
+                if (!trackSnapshot.isSimulated) {
+                    OutlinedButton(
+                        onClick = onStartSimulatedCircuit,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Icon(CockpitIcons.Bolt, contentDescription = null, tint = palette.amber, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(strings.btnSimCircuit, color = palette.textPrimary)
+                    }
+                }
+                Button(
+                    onClick = onStopTrackSession,
+                    modifier = Modifier
+                        .weight(1.3f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.crimson,
+                        contentColor = Color.White,
+                    ),
+                ) {
+                    Icon(CockpitIcons.StopFlag, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(strings.btnStopTrack, fontWeight = FontWeight.Bold)
+                }
             }
         }
 
-        // Start / Finish GPS Gate Lock Card
-        StartFinishGateCard(
+        // Auto-Saved GPS Start Point Status Card
+        AutoStartPointStatusCard(
+            isActive = trackSnapshot.isActive,
+            waitingForFix = trackSnapshot.waitingForGpsStartPoint,
             gate = trackSnapshot.gate,
-            onSetGate = onSetStartGateHere,
-            onClearGate = onClearGate,
+            onRelocateStartPoint = onRelocateStartPointHere,
         )
 
-        // Hero Lap Timer, Live Delta & Sector Splits Card
+        // Hero Lap Stopwatch, Best/Last Lap, Live Delta & Sector Splits
         LapStopwatchHeroCard(trackSnapshot = trackSnapshot)
 
-        // Friction Circle G-Meter Bullseye + Quadrant Peaks Card
-        GMeterSectionCard(
+        // Lap-by-Lap Times List (updates every time driver passes the saved Start Point again!)
+        LapHistoryCard(laps = trackSnapshot.laps)
+
+        // Live Circular G-Meter Graph Card
+        GMeterCircleSectionCard(
             gForce = gForce,
             onCalibrate = onCalibrateGMeter,
         )
 
-        // Petrolhead Acceleration, Braking & Wheel Power Drag Box
-        DragAndPowerCard(
+        // Track Distance, Top Speed, Acceleration & Braking Sprints
+        TrackBenchmarksCard(
+            trackSnapshot = trackSnapshot,
             performance = performance,
-            onReset = onResetRunsAndLaps,
+            onReset = onResetSession,
         )
 
-        // Circuit Trajectory Map with Purple Start/Finish Line
+        // Track Circuit Trajectory Map with Saved Start Point marker (trackModeOnly = true)
         if (trackSnapshot.circuitPoints.size >= 2) {
             RoutePathCanvas(
                 points = trackSnapshot.circuitPoints,
                 startFinishGate = trackSnapshot.gate,
+                trackModeOnly = true,
             )
         }
-
-        // Timed Lap History Table
-        LapHistoryCard(laps = trackSnapshot.laps)
 
         Spacer(modifier = Modifier.height(8.dp))
     }
 }
 
 @Composable
-private fun StartFinishGateCard(
+private fun AutoStartPointStatusCard(
+    isActive: Boolean,
+    waitingForFix: Boolean,
     gate: StartFinishGate?,
-    onSetGate: () -> Unit,
-    onClearGate: () -> Unit,
+    onRelocateStartPoint: () -> Unit,
 ) {
     val palette = CockpitTheme.palette
     val strings = appStrings()
+
+    val statusColor = when {
+        gate != null -> palette.emerald
+        waitingForFix -> palette.amber
+        else -> palette.primaryAccent
+    }
 
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = palette.card,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, palette.border, RoundedCornerShape(20.dp)),
+            .border(1.dp, statusColor.copy(alpha = 0.45f), RoundedCornerShape(20.dp)),
     ) {
         Column(
             modifier = Modifier.padding(15.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(
-                    imageVector = CockpitIcons.TargetGate,
-                    contentDescription = null,
-                    tint = if (gate != null) palette.emerald else palette.amber,
-                    modifier = Modifier.size(20.dp),
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(statusColor),
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (gate != null) strings.gateLockedLabel else strings.gateNotSetLabel,
+                        text = when {
+                            gate != null -> strings.startPointAutoSaved
+                            waitingForFix -> strings.startPointAcquiring
+                            else -> strings.startPointReadyHint
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.textPrimary,
                     )
                     if (gate != null) {
+                        val headingText = if (gate.isHeadingAligned) {
+                            " • ${GeoMath.cardinalDirection(gate.headingDegrees)} (${gate.headingDegrees.toInt()}°)"
+                        } else {
+                            ""
+                        }
                         Text(
                             text = String.format(
                                 Locale.US,
-                                "%.5f, %.5f • %s (%.0f°)",
+                                "Start: %.5f, %.5f%s",
                                 gate.latitude,
                                 gate.longitude,
-                                GeoMath.cardinalDirection(gate.headingDegrees),
-                                gate.headingDegrees,
+                                headingText,
                             ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = palette.textSecondary,
@@ -249,25 +302,24 @@ private fun StartFinishGateCard(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            if (isActive && gate != null) {
                 OutlinedButton(
-                    onClick = onSetGate,
-                    modifier = Modifier.weight(1f),
+                    onClick = onRelocateStartPoint,
+                    modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                 ) {
+                    Icon(
+                        imageVector = CockpitIcons.TargetGate,
+                        contentDescription = null,
+                        tint = palette.primaryAccent,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (gate == null) strings.btnSetStartGate else strings.btnUpdateGate,
+                        text = strings.btnRelocateStartPoint,
                         color = palette.primaryAccent,
                         fontWeight = FontWeight.SemiBold,
                     )
-                }
-                if (gate != null) {
-                    TextButton(onClick = onClearGate) {
-                        Text(strings.btnClearGate, color = palette.crimson)
-                    }
                 }
             }
         }
@@ -310,7 +362,7 @@ private fun LapStopwatchHeroCard(trackSnapshot: TrackSessionSnapshot) {
                         strings.currentLapLabel
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = palette.primaryAccent,
+                    color = palette.purple,
                 )
 
                 Box(
@@ -334,14 +386,6 @@ private fun LapStopwatchHeroCard(trackSnapshot: TrackSessionSnapshot) {
                 style = MaterialTheme.typography.displayLarge,
                 color = palette.textPrimary,
             )
-
-            if (!trackSnapshot.hasCrossedStartGate && trackSnapshot.gate != null) {
-                Text(
-                    text = strings.waitingFirstGateCross,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = palette.amber,
-                )
-            }
 
             // Best Lap (Purple!) & Last Lap
             Row(
@@ -440,7 +484,7 @@ private fun SectorSplitBox(
 }
 
 @Composable
-private fun GMeterSectionCard(
+private fun GMeterCircleSectionCard(
     gForce: GForceSnapshot,
     onCalibrate: () -> Unit,
 ) {
@@ -456,18 +500,26 @@ private fun GMeterSectionCard(
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = strings.gMeterTitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.primaryAccent,
-                )
+                Column {
+                    Text(
+                        text = strings.gMeterTitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.primaryAccent,
+                    )
+                    Text(
+                        text = "${DriveFormatters.formatG(gForce.combinedG)}  (${strings.peakGLabel} ${DriveFormatters.formatG(gForce.maxCombinedG)})",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = palette.textPrimary,
+                    )
+                }
                 OutlinedButton(
                     onClick = onCalibrate,
                     shape = RoundedCornerShape(50),
@@ -476,58 +528,44 @@ private fun GMeterSectionCard(
                 }
             }
 
+            // Live Circular G-Meter Graph centered prominently
+            GMeterCircleGraph(gForce = gForce)
+
+            // 4-Directional Peak G Strip underneath the circle
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                GMeterBullseyeCanvas(gForce = gForce)
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(9.dp),
-                ) {
-                    Column {
-                        Text(strings.liveGForceLabel, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
-                        Text(
-                            text = DriveFormatters.formatG(gForce.combinedG),
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = palette.primaryAccent,
-                        )
-                    }
-                    PeakGRow(label = strings.peakGLabel, value = gForce.maxCombinedG, color = palette.purple)
-                    PeakGRow(label = strings.gBrake, value = gForce.peakBrakeG, color = palette.crimson)
-                    PeakGRow(label = strings.gAccel, value = gForce.peakAccelG, color = palette.emerald)
-                    PeakGRow(
-                        label = "${strings.gLeft} / ${strings.gRight}",
-                        valueText = "${DriveFormatters.formatG(gForce.peakLeftG)} / ${DriveFormatters.formatG(gForce.peakRightG)}",
-                        color = palette.amber,
-                    )
-                }
+                DirectionalGChip(label = strings.gBrake, g = gForce.peakBrakeG, color = palette.crimson)
+                DirectionalGChip(label = strings.gAccel, g = gForce.peakAccelG, color = palette.emerald)
+                DirectionalGChip(label = strings.gLeft, g = gForce.peakLeftG, color = palette.amber)
+                DirectionalGChip(label = strings.gRight, g = gForce.peakRightG, color = palette.amber)
             }
         }
     }
 }
 
 @Composable
-private fun PeakGRow(
+private fun DirectionalGChip(
     label: String,
-    value: Double = 0.0,
-    valueText: String = DriveFormatters.formatG(value),
+    g: Double,
     color: Color,
 ) {
     val palette = CockpitTheme.palette
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
-        Text(valueText, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = color)
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+        Text(
+            text = DriveFormatters.formatG(g),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = color,
+        )
     }
 }
 
 @Composable
-private fun DragAndPowerCard(
+private fun TrackBenchmarksCard(
+    trackSnapshot: TrackSessionSnapshot,
     performance: PerformanceBenchmarks,
     onReset: () -> Unit,
 ) {
@@ -543,7 +581,7 @@ private fun DragAndPowerCard(
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -565,17 +603,17 @@ private fun DragAndPowerCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 TelemetryMetricTile(
-                    label = strings.run0To60,
-                    value = DriveFormatters.formatBenchmarkSec(performance.best0To60Sec),
-                    subValue = if (performance.isLaunchArmed) "Launch Armed" else "Rolling",
-                    accent = palette.emerald,
+                    label = strings.sessionTopSpeedLabel,
+                    value = "${DriveFormatters.formatSpeed(trackSnapshot.sessionMaxSpeedKmh)} km/h",
+                    subValue = "${strings.trackDistanceLabel}: ${DriveFormatters.formatDistanceKm(trackSnapshot.totalTrackDistanceKm)} km",
+                    accent = palette.purple,
                     modifier = Modifier.weight(1f),
                 )
                 TelemetryMetricTile(
                     label = strings.run0To100,
                     value = DriveFormatters.formatBenchmarkSec(performance.best0To100Sec),
-                    subValue = "${strings.run80To120}: ${DriveFormatters.formatBenchmarkSec(performance.best80To120Sec)}",
-                    accent = palette.primaryAccent,
+                    subValue = "${strings.run0To60}: ${DriveFormatters.formatBenchmarkSec(performance.best0To60Sec)}",
+                    accent = palette.emerald,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -585,17 +623,17 @@ private fun DragAndPowerCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 TelemetryMetricTile(
+                    label = strings.run80To120,
+                    value = DriveFormatters.formatBenchmarkSec(performance.best80To120Sec),
+                    subValue = "${strings.quarterMile}: ${DriveFormatters.formatBenchmarkSec(performance.bestQuarterMileSec)}",
+                    accent = palette.primaryAccent,
+                    modifier = Modifier.weight(1f),
+                )
+                TelemetryMetricTile(
                     label = strings.brake100To0,
                     value = DriveFormatters.formatBenchmarkSec(performance.best100To0Sec),
                     subValue = performance.best100To0Meters?.let { String.format(Locale.US, "%.1f m", it) } ?: "-- m",
                     accent = palette.crimson,
-                    modifier = Modifier.weight(1f),
-                )
-                TelemetryMetricTile(
-                    label = strings.estWheelPowerLabel,
-                    value = "${performance.peakEstimatedHp} HP",
-                    subValue = "${performance.peakEstimatedKw} kW • ${strings.quarterMile}: ${DriveFormatters.formatBenchmarkSec(performance.bestQuarterMileSec)}",
-                    accent = palette.purple,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -622,7 +660,7 @@ private fun LapHistoryCard(laps: List<LapRecord>) {
             Text(
                 text = "${strings.lapHistoryTitle} (${laps.size})",
                 style = MaterialTheme.typography.labelSmall,
-                color = palette.textSecondary,
+                color = palette.purple,
             )
             if (laps.isEmpty()) {
                 Text(
@@ -640,18 +678,24 @@ private fun LapHistoryCard(laps: List<LapRecord>) {
                                 if (lap.isPersonalBest) palette.purple.copy(alpha = 0.10f)
                                 else palette.cardElevated
                             )
+                            .border(
+                                width = 1.dp,
+                                color = if (lap.isPersonalBest) palette.purple.copy(alpha = 0.45f) else palette.border,
+                                shape = RoundedCornerShape(12.dp),
+                            )
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column {
                             Text(
-                                text = "Lap #${lap.lapNumber}" + if (lap.isPersonalBest) " ★ PB" else "",
+                                text = "Lap #${lap.lapNumber}" + if (lap.isPersonalBest) " ★ BEST" else "",
                                 style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
                                 color = if (lap.isPersonalBest) palette.purple else palette.textPrimary,
                             )
                             Text(
-                                text = "Max ${DriveFormatters.formatSpeedWhole(lap.maxSpeedKmh)} km/h • ${DriveFormatters.formatG(lap.peakG)}",
+                                text = "${DriveFormatters.formatDistanceKm(lap.distanceKm)} km • Top ${DriveFormatters.formatSpeedWhole(lap.maxSpeedKmh)} km/h • ${DriveFormatters.formatG(lap.peakG)}",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = palette.textSecondary,
                             )
@@ -679,29 +723,35 @@ private fun LapHistoryCard(laps: List<LapRecord>) {
 
 @Preview(showBackground = true)
 @Composable
-fun TrackModeScreenPreview() {
-    CaptainsLogTheme(themeMode = ThemeMode.DARK) {
+fun PetrolheadScreenPreview() {
+    CaptainsLogTheme(themeMode = ThemeMode.LIGHT) {
         TrackModeScreen(
             trackSnapshot = TrackSessionSnapshot(
                 isActive = true,
                 isSimulated = true,
+                gate = StartFinishGate(40.9517, 29.4050, 42f, isHeadingAligned = true),
                 hasCrossedStartGate = true,
                 currentLapNumber = 3,
-                currentLapElapsedMs = 18_420L,
-                liveDeltaMs = -380L,
-                bestLapMs = 26_410L,
-                lastLapMs = 26_790L,
-                currentSpeedKmh = 154.0,
+                currentLapElapsedMs = 14_820L,
+                totalTrackDistanceKm = 2.64,
+                liveDeltaMs = -420L,
+                bestLapMs = 24_180L,
+                lastLapMs = 24_180L,
+                currentSpeedKmh = 162.0,
+                sessionMaxSpeedKmh = 184.5,
+                laps = listOf(
+                    LapRecord(2, 24_180L, -640L, 8_010L, 8_120L, 8_050L, 184.5, 160.2, 1.08, 1.08, isPersonalBest = true),
+                    LapRecord(1, 24_820L, null, 8_240L, 8_310L, 8_270L, 179.0, 156.1, 1.02, 1.08, isPersonalBest = false),
+                ),
             ),
-            gForce = GForceSnapshot(lateralG = -0.78, longitudinalG = -0.35, combinedG = 0.85, maxCombinedG = 1.06),
-            performance = PerformanceBenchmarks(best0To60Sec = 2.74, best0To100Sec = 5.48, peakEstimatedHp = 252, peakEstimatedKw = 188),
+            gForce = GForceSnapshot(lateralG = -0.82, longitudinalG = -0.34, combinedG = 0.89, peakBrakeG = 1.04, peakAccelG = 0.71, peakLeftG = 0.96, peakRightG = 0.92, maxCombinedG = 1.08),
+            performance = PerformanceBenchmarks(best0To60Sec = 2.68, best0To100Sec = 5.42, best80To120Sec = 3.15),
             onStartGpsTrack = {},
             onStartSimulatedCircuit = {},
             onStopTrackSession = {},
-            onSetStartGateHere = {},
-            onClearGate = {},
+            onRelocateStartPointHere = {},
             onCalibrateGMeter = {},
-            onResetRunsAndLaps = {},
+            onResetSession = {},
         )
     }
 }
